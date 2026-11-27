@@ -1,0 +1,97 @@
+{
+  "test_rows": 56746,
+  "test_frauds": 74,
+  "prior": 0.002008987575997885,
+  "no_model_cost_eur": 8837.67,
+  "models": {
+    "Dummy (prior)": {
+      "pr_auc": 0.0013040566735981391,
+      "roc_auc": 0.5,
+      "recall_at_p80": 0.0,
+      "threshold": 0.5,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "f1_macro": 0.49967377312243205,
+      "tp": 0,
+      "fp": 0,
+      "fn": 74,
+      "tn": 56672,
+      "cost_eur": 8837.67,
+      "fraud_eur_caught": 0.0,
+      "fraud_eur_total": 7727.67
+    },
+    "LogReg balanced (baseline)": {
+      "pr_auc": 0.7481008746339464,
+      "roc_auc": 0.9817064912173608,
+      "recall_at_p80": 0.6891891891891891,
+      "threshold": 0.9999392520626057,
+      "precision": 0.75,
+      "recall": 0.6891891891891891,
+      "f1": 0.7183098591549296,
+      "f1_macro": 0.8589784849369708,
+      "tp": 51,
+      "fp": 17,
+      "fn": 23,
+      "tn": 56655,
+      "cost_eur": 3435.6800000000003,
+      "fraud_eur_caught": 4721.990000000001,
+      "fraud_eur_total": 7727.67,
+      "pr_auc_ci95": [
+        0.6358292991885671,
+        0.862858454754989
+      ]
+    },
+    "LightGBM sqrt-weighted (deployed)": {
+      "pr_auc": 0.79305407154565,
+      "roc_auc": 0.9750408228669099,
+      "recall_at_p80": 0.7702702702702703,
+      "threshold": 0.64,
+      "precision": 0.8571428571428571,
+      "recall": 0.7297297297297297,
+      "f1": 0.7883211678832117,
+      "f1_macro": 0.8940326672198027,
+      "tp": 54,
+      "fp": 9,
+      "fn": 20,
+      "tn": 56663,
+      "cost_eur": 3067.0499999999997,
+      "fraud_eur_caught": 5005.620000000001,
+      "fraud_eur_total": 7727.67,
+      "pr_auc_ci95": [
+        0.7052458747250354,
+        0.8744490962819174
+      ]
+    },
+    "LightGBM @ default 0.5": {
+      "pr_auc": 0.79305407154565,
+      "roc_auc": 0.9750408228669099,
+      "recall_at_p80": 0.7702702702702703,
+      "threshold": 0.5,
+      "precision": 0.8208955223880597,
+      "recall": 0.7432432432432432,
+      "f1": 0.7801418439716312,
+      "f1_macro": 0.8899341785958146,
+      "tp": 55,
+      "fp": 12,
+      "fn": 19,
+      "tn": 56660,
+      "cost_eur": 3027.07,
+      "fraud_eur_caught": 5045.600000000001,
+      "fraud_eur_total": 7727.67
+    }
+  },
+  "pr_auc_diff_model_minus_lr_ci95": [
+    -0.014617198182223652,
+    0.1135886157304293
+  ],
+  "duplicate_sensitivity": {
+    "rows_removed": 648,
+    "frauds_removed": 0,
+    "pr_auc_novel_only": 0.7930932256359651
+  },
+  "cost_assumptions": {
+    "fn": "Amount + 15.0 EUR",
+    "fp": "5.0 EUR"
+  }
+}

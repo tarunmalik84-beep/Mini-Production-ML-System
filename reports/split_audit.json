@@ -1,0 +1,33 @@
+{
+  "time_ordering_ok": true,
+  "index_overlap": 0,
+  "val_rows_with_identical_features_in_train": 561,
+  "test_rows_with_identical_features_in_train": 648,
+  "target_not_in_inputs": true,
+  "raw_time_used_as_feature": false,
+  "train_rows": 170235,
+  "train_frauds": 342,
+  "train_fraud_rate_pct": 0.2009,
+  "train_time_range_h": [
+    0.0,
+    33.44
+  ],
+  "val_rows": 56745,
+  "val_frauds": 57,
+  "val_fraud_rate_pct": 0.1004,
+  "val_time_range_h": [
+    33.44,
+    40.34
+  ],
+  "test_rows": 56746,
+  "test_frauds": 74,
+  "test_fraud_rate_pct": 0.1304,
+  "test_time_range_h": [
+    40.34,
+    48.0
+  ],
+  "cutoffs_seconds": {
+    "train_end_exclusive": 120393.0,
+    "val_end_exclusive": 145234.0
+  }
+}

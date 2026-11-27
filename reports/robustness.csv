@@ -1,0 +1,17 @@
+case,status,outcome,fraud_probability,warnings
+Valid transaction,200,APPROVE,4e-06,
+Null PCA feature (V14=null),200,APPROVE,4e-06,imputed:V14
+All 28 PCA features null,200,REVIEW,2.3e-05,"imputed:V1,V2,V3,V4,V5,V6,V7,V8,V9,V10,V11,V12,V13,V14,V15,V16,V17,V18,V19,V20,V21,V22,V23,V24,V25,V26,V27,V28;low_confidence:too_many_missing->REVIEW"
+Extreme outlier V10=999,200,APPROVE,2e-06,clipped_outlier:V10
+"Huge amount 900,000",200,APPROVE,4e-06,clipped_outlier:Amount
+Zero amount,200,APPROVE,4e-06,
+Numeric string Amount='12.5' (lax coercion),200,APPROVE,3e-06,
+Missing required Amount,422,INVALID_PAYLOAD,,
+Negative Amount,422,INVALID_PAYLOAD,,
+Non-numeric V1='abc',422,INVALID_PAYLOAD,,
+Unknown extra field,422,INVALID_PAYLOAD,,
+Out-of-range V2=1e6,422,INVALID_PAYLOAD,,
+Empty JSON object,422,INVALID_PAYLOAD,,
+Malformed JSON body,422,INVALID_PAYLOAD,,
+Primary model disabled (degraded),200,APPROVE,0.00545,scorer=fallback
+No model available,503,MODEL_UNAVAILABLE,,

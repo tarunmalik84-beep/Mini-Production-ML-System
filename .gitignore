@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# full raw dataset (102 MB, > GitHub limit) is fetched + checksum-verified by `make data`
+data/creditcard.csv
+reports/scored*.csv
+.DS_Store

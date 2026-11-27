@@ -1,0 +1,6 @@
+.venv
+.git
+data/creditcard.csv
+reports
+docs
+__pycache__
