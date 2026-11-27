@@ -59,6 +59,13 @@ class ModelService:
                 log.info("loaded %s model from %s", attr, path)
             except Exception:
                 log.exception("failed to load %s model from %s", attr, path)
+        # Artifact contract check: the serialized pipeline must expect exactly the
+        # inputs this code version sends; otherwise refuse to serve it (fallback).
+        expected = self.metadata.get("input_features")
+        if self.primary is not None and expected != RAW_INPUT_FEATURES:
+            log.error("artifact contract mismatch: metadata input_features=%s, code expects %s; "
+                      "primary model disabled", expected, RAW_INPUT_FEATURES)
+            self.primary = None
         self.threshold = float(self.metadata.get("decision_threshold", 0.5))
         self.fallback_threshold = float(self.metadata.get("fallback_threshold", 0.5))
         self.model_version = self.metadata.get("model_version", "unknown")

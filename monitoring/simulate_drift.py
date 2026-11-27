@@ -25,12 +25,13 @@ import pandas as pd
 from sklearn.metrics import average_precision_score
 
 from monitoring.drift import PSI_ALERT, PSI_WARN, build_reference, drift_report
-from src.config import FIG_DIR, PCA_FEATURES, PIPELINE_FILE, RAW_INPUT_FEATURES, REFERENCE_FILE, REPORT_DIR, TARGET
+from src.config import FIG_DIR, METADATA_FILE, PCA_FEATURES, PIPELINE_FILE, RAW_INPUT_FEATURES, REFERENCE_FILE, REPORT_DIR, TARGET
 from src.data_pipeline import load_and_clean, temporal_split
 
 
 def main() -> None:
     ref = json.loads(REFERENCE_FILE.read_text())
+    thr = json.loads(METADATA_FILE.read_text())["decision_threshold"]
     model = joblib.load(PIPELINE_FILE)
     s = temporal_split(load_and_clean())
     test = s.test.copy()
@@ -60,7 +61,7 @@ def main() -> None:
                      "top_feature": top.feature, "top_psi": float(top.psi), "top_ks": float(top.ks_stat),
                      "score_psi_train_ref": float(vs_train.loc[vs_train.feature == "__score__", "psi"].iloc[0]),
                      "max_null_rate": float(feats.null_rate.max()),
-                     "flag_rate_pct": float(100 * (scores >= 0.64).mean()),
+                     "flag_rate_pct": float(100 * (scores >= thr).mean()),
                      "pr_auc": float(average_precision_score(df[TARGET], scores))})
     out = pd.DataFrame(rows)
     out.to_csv(REPORT_DIR / "drift_scenarios.csv", index=False)
@@ -73,7 +74,7 @@ def main() -> None:
     roll = (test.groupby("win").apply(lambda g: pd.Series({
         "start_h": g.Time.min() / 3600, "rows": len(g), "frauds": int(g[TARGET].sum()),
         "pr_auc": average_precision_score(g[TARGET], g.score) if g[TARGET].sum() >= 3 else np.nan,
-        "flag_rate_pct": 100 * (g.score >= 0.64).mean()}), include_groups=False).reset_index(drop=True))
+        "flag_rate_pct": 100 * (g.score >= thr).mean()}), include_groups=False).reset_index(drop=True))
     roll.to_csv(REPORT_DIR / "rolling_performance.csv", index=False)
     print(roll.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
 

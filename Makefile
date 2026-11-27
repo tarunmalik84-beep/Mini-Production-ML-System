@@ -1,6 +1,6 @@
 PY ?= python
 
-.PHONY: install data train evaluate test serve batch benchmark robustness drift all
+.PHONY: install data train evaluate test serve batch benchmark robustness drift validate all
 
 install:      ## create env deps
 	$(PY) -m pip install -r requirements.txt
@@ -23,3 +23,5 @@ robustness:   ## edge-case matrix
 drift:        ## drift scenarios (needs dataset)
 	$(PY) -m monitoring.simulate_drift
 all: train evaluate test benchmark robustness drift
+validate:     ## run every step + 74 checks -> reports/VALIDATION_REPORT.md
+	$(PY) -m scripts.validate_system

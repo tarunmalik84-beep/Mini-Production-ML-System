@@ -21,6 +21,8 @@ sel = pd.read_csv(R / "model_selection.csv")
 drift = pd.read_csv(R / "drift_scenarios.csv")
 roll = pd.read_csv(R / "rolling_performance.csv")
 rob = pd.read_csv(R / "robustness.csv")
+val = json.loads((R / "validation_report.json").read_text())
+vst = {x["id"]: x for x in val["steps"]}
 
 M = tm["models"]
 D, L, G = M["LightGBM sqrt-weighted (deployed)"], M["LogReg balanced (baseline)"], M["Dummy (prior)"]
@@ -108,6 +110,34 @@ tbl_drift = h(["Scenario (test window, 56,746 rows)", "ALERTs vs train ref", "AL
                "Max PSI", "Score PSI", "PR-AUC"], drift_rows, "small")
 roll_rows = [[f"{r.start_h:.1f}–{min(r.start_h + 2, 48):.1f} h", f"{int(r.rows):,}", int(r.frauds), f"{r.pr_auc:.3f}", f"{r.flag_rate_pct:.3f} %"] for r in roll.itertuples()]
 tbl_roll = h(["Window", "Txns", "Frauds", "PR-AUC", "Flag rate"], roll_rows, "num small")
+
+APP_ROWS = [
+    ("S0", "Environment", "Same library versions everywhere → identical predictions", "<code>pip install -r requirements.txt</code>",
+     "requirements.txt / .lock → pinned venv", "Removes environment drift; artifacts load identically"),
+    ("S1", "Data &amp; split", "Honest out-of-time evaluation; same bytes for everyone", "<code>python -m src.data_pipeline</code>",
+     "URL, SHA-256, TRAIN 0.60 / VAL 0.20 → split, split_audit.json, sample_unseen.csv", "Leak-free metrics with an audit trail"),
+    ("S2", "Training", "Baselines, tuned imbalance weight, cost-optimal τ, deployable artifact", "<code>python -m src.train</code>",
+     "train/val, LightGBM params, c<sub>FN</sub>=€15, c<sub>FP</sub>=€5, seed 42 → 4 artifacts, model_selection.csv", "Best model + lineage; τ = 0.64 tied to business cost"),
+    ("S3", "Evaluation", "Unbiased estimate in business terms", "<code>python -m src.evaluate</code>",
+     "artifacts + test window → test_metrics.json, 4 figures", "PR-AUC 0.793, −65 % cost vs no model"),
+    ("S4", "Tests", "Contracts can't silently break", "<code>python -m pytest -q</code>",
+     "38 tests + committed fixtures → pass/fail (also in CI)", "Regressions caught before deploy"),
+    ("S5", "REST API", "Real-time decisions with validation and fallback", "<code>uvicorn serving.app:app</code>",
+     "TransactionIn JSON, FORCE_FALLBACK → PredictionOut / 422 / 503", "Production interface; graceful degradation"),
+    ("S6", "Batch CLI", "High-throughput file scoring through the same code path", "<code>python -m serving.predict_batch</code>",
+     "--input, --output, --id-col, --chunk-size → scored CSV, exit codes", "No train/serve skew; ~80k rec/s"),
+    ("S7", "Benchmark", "Measured latency and capacity", "<code>python -m serving.benchmark</code>",
+     "-n, --url → benchmark.json, latency chart", "Found a 12 ms bottleneck; p99 ≈ 7.5 ms"),
+    ("S8", "Robustness", "Predictable behaviour on bad input", "<code>python -m serving.robustness</code>",
+     "16 crafted payloads → robustness.csv", "Found and fixed all-null auto-approve"),
+    ("S9", "Drift", "Catch silent failures without false pages", "<code>python -m monitoring.simulate_drift</code>",
+     "reference, thresholds → drift_scenarios.csv, PSI chart, exit 0/2", "0 false alerts; all injected faults caught"),
+]
+app_rows = [[f"<b>{i}</b> {n}", w, c, io, f"{sum(x['passed'] for x in vst[i]['checks'])}/{len(vst[i]['checks'])} ✔<br><span class='ci'>{vst[i]['seconds']:.0f} s</span>", imp]
+            for i, n, w, c, io, imp in APP_ROWS]
+app_rows.append(["<b>S10</b> Full validation", "One command proves the system works", "<code>python -m scripts.validate_system</code>",
+                 "--quick, --only → VALIDATION_REPORT.md", f"<b>{val['checks_passed']}/{val['checks_total']} ✔</b>", "Reproducible evidence (3.12 + 3.13)"])
+tbl_app = h(["Step", "Why", "Command", "Inputs → outputs", "Valid.", "Impact on the system"], app_rows, "small")
 
 html = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>{PDF_NAME[:-4]}</title>
 <style>
@@ -267,7 +297,7 @@ V14 is the most important signal to monitor for drift (§5.3).</li>
 <p><b>Decoupled artifacts.</b> <code>train.py</code> exports four files: the fitted pipeline, the fallback model, <code>model_metadata.json</code>
 (model version, threshold, cost model, hyper-parameters, dataset SHA-256, split cut-offs, leakage audit, library versions) and
 <code>drift_reference.json</code>. Serving imports none of the training code paths. <code>ModelService</code> loads the artifacts <i>once at
-start-up</i> (FastAPI lifespan), never per request, and the batch CLI uses the same class.</p>
+start-up</i> (FastAPI lifespan), never per request. It also checks the artifact's feature contract against the code and refuses a mismatched model (serving the fallback instead). The batch CLI uses the same class.</p>
 {h(["Endpoint", "Contract"], [
     ["<code>POST /predict</code>", "One <code>TransactionIn</code> → <code>PredictionOut</code> {transaction_id, fraud_probability, is_fraud, decision APPROVE|REVIEW, threshold, model_version, scorer primary|fallback, warnings[]}"],
     ["<code>POST /predict/batch</code>", "1–1,000 transactions in a single vectorised model call; ids echoed in order"],
@@ -279,7 +309,7 @@ value), NaN/∞ rejected, ranges enforced (Amount 0–1,000,000; Time ≥ 0; |V|
 <code>warnings</code>. <b>Batch path:</b> <code>python -m serving.predict_batch --input … --output … --id-col …</code> checks the schema up front
 (exit 1), streams 50k-row chunks so memory stays bounded, coerces bad cells to NaN and flags them, writes <code>record_id</code> with each score, and
 logs records/s. Code is split by responsibility (<code>src/</code> training, <code>serving/</code> inference, <code>monitoring/</code>), with
-37 pytest tests (schemas, inference integrity, API contract, drift) and a CI workflow. A Dockerfile (non-root user, health check) is included as an optional extra.</p>
+38 pytest tests (schemas, inference integrity, API contract, drift) and a CI workflow. A Dockerfile (non-root user, health check) is included as an optional extra.</p>
 
 <h2>5. Evaluation &amp; production considerations</h2>
 <h3>5.1 Empirical latency &amp; throughput profiling</h3>
@@ -350,13 +380,19 @@ A clean-clone run in a fresh virtual environment reproduced <b>byte-identical mo
     ["Install", "<code>pip install -r requirements.txt</code>"],
     ["Data + split + leakage audit", "<code>python -m src.data_pipeline</code> (download + SHA-256 check)"],
     ["Train / evaluate", "<code>python -m src.train</code> · <code>python -m src.evaluate</code>"],
-    ["Tests", "<code>python -m pytest -q</code> (37 tests)"],
+    ["Tests", "<code>python -m pytest -q</code> (38 tests)"],
     ["Serve / call", "<code>uvicorn serving.app:app --port 8000</code> · <code>curl -X POST localhost:8000/predict -d @txn.json</code>"],
     ["Batch scoring", "<code>python -m serving.predict_batch --input data/sample_unseen.csv --output scored.csv --id-col transaction_id</code>"],
     ["Benchmark / robustness / drift", "<code>python -m serving.benchmark</code> · <code>python -m serving.robustness</code> · <code>python -m monitoring.simulate_drift</code>"]], "small")}
+<div class="box"><b>Validated end to end.</b> <code>python -m scripts.validate_system</code> runs all ten steps (S0–S9) as fresh subprocesses, exactly as a user would,
+and asserts {val['checks_total']} checks on their outputs, for example: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones,
+PR-AUC ≥ 0.70, API status codes, batch ids preserved, p99 &lt; 50 ms, drift alerts fire where expected. Result: <b>{val['steps_passed']}/{val['steps_total']} steps and
+{val['checks_passed']}/{val['checks_total']} checks passed</b> on Python 3.13 and on Python 3.12 (the Google Colab runtime). The log is in <code>reports/VALIDATION_REPORT.md</code>, and Appendix A summarises each step.
+<b>Documentation:</b> <code>docs/EXECUTION_GUIDE.md</code> explains every step (why, how, input parameters, outputs, impact) and how to run it locally, on GitHub (push, CI, tagging)
+and in Colab. <b>Colab:</b> <code>notebooks/MLME_Fraud_System_Colab.ipynb</code> (Open-in-Colab badge in the README) runs the whole system; it was executed end-to-end on Python 3.12 with 0 errors.</div>
 <p><b>Layout:</b> <code>src/</code> (config, features, data_pipeline, train, evaluate) · <code>serving/</code> (app, schemas, model_service, predict_batch,
 benchmark, robustness) · <code>monitoring/</code> (drift, simulate_drift) · <code>tests/</code> · <code>artifacts/</code> · <code>reports/</code> (every number in this
-report is read from these files by script) · <code>docs/</code> (architecture source).</p>
+report is read from these files by script) · <code>docs/</code> (execution guide, architecture source, report generator) · <code>scripts/validate_system.py</code> · <code>notebooks/</code> (Colab).</p>
 
 <h2>7. Limitations &amp; next steps</h2>
 <ul>
@@ -367,6 +403,12 @@ only {audit['val_frauds']} frauds, so τ and model selection are noisy (hence th
 <li><b>Hardening for real deployment:</b> authentication/TLS, rate limiting (HTTP 429), probability calibration (isotonic) so the scores can be read as risk, and a
 feature store with a point-in-time-correct velocity feature (transactions per card in the last <i>k</i> minutes), the strongest signal missing here.</li>
 </ul>
+
+<h2 style="break-before: page">Appendix A. Step-by-step execution &amp; validation</h2>
+<p>Each step was executed with the command shown and validated automatically by <code>scripts/validate_system.py</code>
+(run of {val['run_at_utc'][:10]}, Python {val['python']}). The full per-step documentation with every input parameter and output is in <code>docs/EXECUTION_GUIDE.md</code>.</p>
+{tbl_app}
+<p style="font-size:8pt;color:#4a5866">Validation column: checks passed / checks run, wall-clock time on a 2 vCPU container. Every step also passed on Python 3.12 (Colab's runtime).</p>
 <p style="font-size:8.3pt;color:#4a5866;margin-top:8px"><b>References.</b> Dal Pozzolo, A., Caelen, O., Johnson, R., Bontempi, G. (2015). Calibrating Probability with Undersampling for Unbalanced Classification. IEEE CIDM. ·
 ULB Machine Learning Group, <i>Credit Card Fraud Detection</i> dataset, Kaggle (ODbL). · Ke, G. et al. (2017). LightGBM: A Highly Efficient Gradient Boosting Decision Tree. NeurIPS. ·
 Saito, T., Rehmsmeier, M. (2015). The Precision-Recall Plot Is More Informative than the ROC Plot on Imbalanced Datasets. PLOS ONE. ·

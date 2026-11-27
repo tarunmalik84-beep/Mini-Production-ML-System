@@ -1,0 +1,25 @@
+@page { size: A4; margin: 16mm 15mm 17mm 15mm;
+  @bottom-left { content: "Execution & Validation Guide · Tarun Malik · 2025em1200357"; font: 7.5pt 'Fira Sans'; color:#7a8694; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt 'Fira Sans'; color:#7a8694; } }
+body { font-family: 'Bitstream Charter', Georgia, serif; font-size: 9.6pt; line-height: 1.42; color: #1d2733; }
+h1 { font-family: 'Fira Sans'; font-size: 19pt; color: #16365c; margin: 0 0 6px; line-height: 1.2; }
+h2 { font-family: 'Fira Sans'; font-size: 13.5pt; color: #fff; background: #16365c; padding: 4px 8px; margin: 18px 0 8px; break-after: avoid; }
+h3 { font-family: 'Fira Sans'; font-size: 11pt; color: #16365c; border-bottom: 1.3px solid #16365c; padding-bottom: 2px; margin: 16px 0 6px; break-after: avoid; }
+p { margin: 4px 0 6px; text-align: justify; }
+a { color: #1f5fa8; }
+code { font-family: 'DejaVu Sans Mono'; font-size: 7.9pt; background: #f1f4f8; padding: 0 2px; border-radius: 2px; }
+pre { background: #1f2a37; color: #e6edf3; padding: 7px 9px; border-radius: 5px; font-size: 7.8pt; line-height: 1.4; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; color: inherit; padding: 0; font-size: 7.8pt; }
+table { border-collapse: collapse; width: 100%; margin: 5px 0 8px; font-family: 'Fira Sans'; font-size: 8pt; break-inside: auto; }
+tr { break-inside: avoid; }
+th { background: #dfe7f1; color: #16365c; text-align: left; padding: 3px 5px; font-weight: 600; }
+td { padding: 3px 5px; border-bottom: 0.6px solid #d5dce5; vertical-align: top; }
+td code { font-size: 7.4pt; word-break: break-all; }
+strong { color: #16365c; }
+ul, ol { margin: 3px 0 6px; padding-left: 18px; }
+div.sourceCode { margin: 4px 0 8px; background: none; }
+pre.sourceCode { margin: 0; }
+code.sourceCode > span { display: inline; padding-left: 0 !important; text-indent: 0 !important; }
+pre > code.sourceCode > span > a:first-child::before { content: none !important; }
+pre code span { color: #e6edf3 !important; font-weight: normal !important; }
+pre code span.co { color: #9fb3c8 !important; font-style: italic; }

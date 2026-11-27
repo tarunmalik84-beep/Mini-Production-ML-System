@@ -111,6 +111,10 @@ def main(argv=None) -> int:
     ap.add_argument("--build-reference", metavar="CSV", help="build a rolling reference from a stable window")
     ap.add_argument("--output", default=None, help="report CSV, or reference JSON with --build-reference")
     args = ap.parse_args(argv)
+    if not (args.input or args.build_reference):
+        ap.error("one of --input or --build-reference is required")
+    if args.build_reference and not args.output:
+        ap.error("--build-reference needs --output <ref.json>")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if args.build_reference:
         df = pd.read_csv(args.build_reference)

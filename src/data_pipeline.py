@@ -37,7 +37,11 @@ def fetch_data(force: bool = False) -> None:
         log.info("dataset present at %s", RAW_CSV)
     else:
         log.info("downloading %s", DATA_URL)
-        urllib.request.urlretrieve(DATA_URL, RAW_CSV)
+        tmp = RAW_CSV.with_suffix(".part")
+        with urllib.request.urlopen(DATA_URL, timeout=120) as r, open(tmp, "wb") as f:
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+        tmp.replace(RAW_CSV)  # atomic: an interrupted download never leaves a half file
     digest = sha256_of(RAW_CSV)
     if digest != DATA_SHA256:
         raise RuntimeError(

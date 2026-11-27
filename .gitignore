@@ -7,3 +7,5 @@ venv/
 data/creditcard.csv
 reports/scored*.csv
 .DS_Store
+data/*.part
+docs/report.html

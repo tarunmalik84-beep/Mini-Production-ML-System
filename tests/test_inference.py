@@ -97,3 +97,11 @@ def test_heavily_imputed_record_is_routed_to_review(service, sample_df):
     res = service.score(X)
     assert bool(res.flags[0]) and any(w.startswith("low_confidence") for w in res.warnings[0])
     assert not res.flags[1]
+
+
+def test_contract_mismatch_disables_primary(tmp_path):
+    meta = json.loads(METADATA_FILE.read_text())
+    meta["input_features"] = ["Time", "Amount"]  # artifact built for a different schema
+    bad = tmp_path / "meta.json"; bad.write_text(json.dumps(meta))
+    s = ModelService(metadata_path=bad)
+    assert s.primary is None and s.status == "degraded"

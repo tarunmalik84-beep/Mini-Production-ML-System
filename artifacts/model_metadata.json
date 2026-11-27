@@ -2,7 +2,7 @@
   "model_name": "fraud-lgbm",
   "model_version": "20261127-lgbm_wsqrt_nl31",
   "selected_candidate": "lgbm_wsqrt_nl31",
-  "trained_at_utc": "2026-11-27T20:10:54+00:00",
+  "trained_at_utc": "2026-11-27T20:32:34+00:00",
   "input_features": [
     "Time",
     "V1",

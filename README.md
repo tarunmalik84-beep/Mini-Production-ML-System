@@ -1,5 +1,7 @@
 # Mini Production ML System — Real-Time Card Fraud Scoring
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tarunmalik84-beep/mini-production-ml-system/blob/main/notebooks/MLME_Fraud_System_Colab.ipynb) ![CI](https://github.com/tarunmalik84-beep/mini-production-ml-system/actions/workflows/ci.yml/badge.svg)
+
 End-to-end production ML system for **credit-card fraud detection** (BITS Pilani WILP · ML Model
 Engineering, Option B): leak-free temporal splitting, cost-sensitive LightGBM, serialized
 artifacts, a FastAPI scoring service with schema validation and a fallback model, a batch
@@ -10,8 +12,9 @@ CLI, empirical latency/throughput profiling, and PSI/KS drift monitoring.
 | **PR-AUC** | **0.793** (95% CI 0.705–0.874) vs 0.748 logistic baseline, 0.0013 dummy |
 | Precision / recall @ cost-optimal threshold 0.64 | 0.857 / 0.730 (54 of 74 frauds caught, 9 false alarms) |
 | Expected cost | **€3,067** vs €3,436 baseline vs €8,838 with no model |
-| API latency, 1 client (p50 / p95 / p99) | **5.3 / 6.5 / 7.6 ms** |
-| Batch throughput | ~80,000 records/s |
+| API latency, 1 client (p50 / p95 / p99) | **4.8 / 6.2 / 7.5 ms** |
+| End-to-end validation | **10/10 steps, 74/74 checks pass** ([report](reports/VALIDATION_REPORT.md)) |
+| Batch throughput | ~79,000 records/s |
 
 ![architecture](docs/architecture.png)
 
@@ -27,7 +30,7 @@ cd mini-production-ml-system
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt                          # exact env: pip install -r requirements.lock
 
-python -m pytest -q                                      # 37 tests, no dataset download needed
+python -m pytest -q                                      # 38 tests, no dataset download needed
 uvicorn serving.app:app --port 8000                      # serve the committed artifacts
 ```
 
@@ -42,6 +45,17 @@ make robustness   # edge-case matrix -> reports/robustness.csv
 make drift        # drift scenarios -> reports/drift_scenarios.csv
 ```
 (Without `make`, run the module shown in the `Makefile`, e.g. `python -m src.train`.)
+
+**Validate everything with one command.** This runs all 10 steps (S0–S9) as fresh subprocesses and asserts 74 checks:
+```bash
+python -m scripts.validate_system            # or --quick for a shorter benchmark
+# -> reports/VALIDATION_REPORT.md  (PASS/FAIL per step and check)
+```
+
+**Step-by-step documentation:** [`docs/EXECUTION_GUIDE.md`](docs/EXECUTION_GUIDE.md) explains every step (why, how, input
+parameters, outputs, impact) and how to run it locally, on GitHub and in Google Colab.
+**Colab:** [`notebooks/MLME_Fraud_System_Colab.ipynb`](notebooks/MLME_Fraud_System_Colab.ipynb) runs the whole system end to end
+(it was executed on Python 3.12, Colab's runtime, before submission, and the saved outputs are from that run).
 
 ## 2. Calling the API
 
@@ -120,9 +134,11 @@ mini-production-ml-system/
 ├── monitoring/
 │   ├── drift.py            PSI · KS · null-rate monitor (CLI, exit code 2 on ALERT)
 │   └── simulate_drift.py   natural + injected drift experiment
-├── tests/                  schemas, inference integrity, API contract, drift
+├── tests/                  schemas, inference integrity, API contract, drift (38 tests)
+├── scripts/validate_system.py   one-command end-to-end validation (10 steps, 74 checks)
+├── notebooks/              Colab walkthrough (executed)
 ├── reports/                metrics JSON/CSV + figures written by the scripts
-└── docs/architecture.*     system diagram (Graphviz source + render)
+└── docs/                   EXECUTION_GUIDE.md, architecture diagram, report PDF + its generator
 ```
 
 ## 6. Design summary
