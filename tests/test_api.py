@@ -1,5 +1,6 @@
 """End-to-end API contract tests (FastAPI TestClient, real artifacts)."""
 from serving.app import STATE
+from tests.conftest import CONTRACT_TEST_BUDGET_MS
 from src.config import RAW_INPUT_FEATURES
 
 
@@ -80,7 +81,12 @@ def test_unavailable_returns_503(client, valid_payload):
 
 def test_health_reports_resilience_config(client):
     h = client.get("/health").json()
-    assert h["circuit_breaker"] == "closed" and h["latency_budget_ms"] == 50.0
+    assert h["circuit_breaker"] == "closed"
+    assert h["latency_budget_ms"] == float(CONTRACT_TEST_BUDGET_MS)  # taken from LATENCY_BUDGET_MS
+
+
+def test_service_warmed_up_at_startup(client):
+    assert client.get("/metrics").json()["warmup_ms"] > 0
 
 
 def test_metrics_endpoint(client, valid_payload):

@@ -132,7 +132,7 @@ APP_ROWS = [
     ("S3", "Evaluation + anomaly", "Unbiased estimate in business terms; classification vs anomaly view", "<code>python -m src.evaluate</code> · <code>src.anomaly</code>",
      "artifacts + test window → test_metrics.json, anomaly_results.json, figures", "PR-AUC 0.793, −65 % cost; IForest 0.066 (labels win)"),
     ("S4", "Tests", "Contracts can't silently break", "<code>python -m pytest -q</code>",
-     "44 tests + committed fixtures → pass/fail (also in CI)", "Regressions caught before deploy"),
+     "46 tests + committed fixtures → pass/fail (also in CI)", "Regressions caught before deploy"),
     ("S5", "REST API", "Real-time decisions with validation and fallback", "<code>uvicorn serving.app:app</code>",
      "TransactionIn JSON, LATENCY_BUDGET_MS, BREAKER_*, FORCE_* → PredictionOut / 422 / 503", "Production interface; 4-tier degradation"),
     ("S6", "Batch CLI", "High-throughput file scoring through the same code path", "<code>python -m serving.predict_batch</code>",
@@ -327,7 +327,7 @@ value), NaN/∞ rejected, ranges enforced (Amount 0–1,000,000; Time ≥ 0; |V|
 <code>warnings</code>. <b>Batch path:</b> <code>python -m serving.predict_batch --input … --output … --id-col …</code> checks the schema up front
 (exit 1), streams 50k-row chunks so memory stays bounded, coerces bad cells to NaN and flags them, writes <code>record_id</code> with each score, and
 logs records/s. Code is split by responsibility (<code>src/</code> training, <code>serving/</code> inference, <code>monitoring/</code>), with
-44 pytest tests (schemas, inference integrity, resilience, API contract, drift) and a CI workflow. A Dockerfile (non-root user, health check) is included as an optional extra.</p>
+46 pytest tests (schemas, inference integrity, resilience, API contract, drift) and a CI workflow. A Dockerfile (non-root user, health check) is included as an optional extra.</p>
 
 <h2>5. Evaluation &amp; production considerations</h2>
 <h3>5.1 Empirical latency &amp; throughput profiling</h3>
@@ -405,7 +405,7 @@ The breaker opens after 5 consecutive failures or timeouts, stays open for 30 s 
 locked in <code>requirements.lock</code>. Trained artifacts and a 2,000-row label-free sample are committed, so the tests, API and batch CLI work straight after cloning.
 A clean-clone run in a fresh virtual environment reproduced <b>byte-identical model artifacts and identical test metrics</b> (fixed seeds, deterministic split).</p>
 <p style="text-align:left"><b>Run:</b> <code>pip install -r requirements.txt</code> → <code>python -m src.data_pipeline</code> → <code>python -m src.train</code> →
-<code>python -m src.evaluate</code> → <code>python -m pytest -q</code> (44 tests) → <code>uvicorn serving.app:app</code> /
+<code>python -m src.evaluate</code> → <code>python -m pytest -q</code> (46 tests) → <code>uvicorn serving.app:app</code> /
 <code>python -m serving.predict_batch …</code> → <code>python -m serving.benchmark</code> · <code>serving.robustness</code> · <code>monitoring.simulate_drift</code>.
 The README has <code>curl</code> and batch examples for each.</p>
 <div class="box"><b>Validated end to end.</b> <code>python -m scripts.validate_system</code> runs all ten steps (S0–S9) as fresh subprocesses, exactly as a user would,

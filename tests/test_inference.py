@@ -164,3 +164,11 @@ def test_circuit_breaker_opens_and_recovers(sample_df):
     s.primary = real                                    # primary healthy again
     time.sleep(0.35)                                    # cooldown elapsed -> half-open trial
     assert s.score(X).scorer == "primary" and s.breaker.state == "closed"
+
+
+def test_first_request_after_startup_is_fast_enough(sample_df):
+    """Regression test for the cold-start bug seen on Colab: without warm-up the first
+    call took 25-1,047 ms and fell back. After warm-up it must be served by the primary."""
+    s = ModelService(latency_budget_ms=50)
+    assert s.warmup_ms > 0
+    assert s.score(sample_df[RAW_INPUT_FEATURES].head(1)).scorer == "primary"

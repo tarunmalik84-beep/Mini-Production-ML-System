@@ -149,7 +149,7 @@ def metrics():
     lat = np.array(STATE["latencies"]) if STATE["latencies"] else np.array([np.nan])
     s = svc()
     return {**STATE["counts"], **s.counters, "circuit_breaker": s.breaker.state,
-            "breaker_times_opened": s.breaker.times_opened, "latency_ms_p50": float(np.nanpercentile(lat, 50)),
+            "breaker_times_opened": s.breaker.times_opened, "warmup_ms": round(s.warmup_ms, 1), "latency_ms_p50": float(np.nanpercentile(lat, 50)),
             "latency_ms_p95": float(np.nanpercentile(lat, 95)),
             "latency_ms_p99": float(np.nanpercentile(lat, 99)), "window": int(len(STATE["latencies"]))}
 

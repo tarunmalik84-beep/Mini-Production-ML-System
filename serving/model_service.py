@@ -131,6 +131,34 @@ class ModelService:
             self.primary.named_steps["clf"].set_params(n_jobs=n_threads)
             fb = self.primary.named_steps["features"]
             self._bounds = (fb.v_lower_, fb.v_upper_, fb.amount_cap_)
+        self.warmup_ms = self._warmup()
+
+    # ------------------------------------------------------------------ warm-up
+    def _warmup(self, rounds: int = 3) -> float:
+        """Run a few dummy predictions before serving traffic.
+
+        The very first predict is slow (lazy imports, LightGBM/OpenMP and thread
+        initialisation, cold page cache: measured 25-1,047 ms vs ~4 ms warm). Without
+        a warm-up the first real request would blow the latency budget and be
+        served by the fallback. Warm-up calls bypass the budget and the breaker.
+        """
+        t0 = time.perf_counter()
+        dummy = pd.DataFrame([[0.0] * len(RAW_INPUT_FEATURES)], columns=RAW_INPUT_FEATURES)
+        for model in (self.primary, self.fallback):
+            if model is None:
+                continue
+            try:
+                for _ in range(rounds):
+                    model.predict_proba(dummy)
+                if model is self.primary and self._pool is not None:
+                    # also spin up the worker thread(s) the budget path uses
+                    for f in [self._pool.submit(model.predict_proba, dummy) for _ in range(2)]:
+                        f.result()
+            except Exception:
+                log.exception("warm-up failed (scoring will still fall back if needed)")
+        ms = (time.perf_counter() - t0) * 1000
+        log.info("warm-up done in %.0f ms", ms)
+        return ms
 
     # ------------------------------------------------------------------ status
     @property

@@ -31,7 +31,7 @@ cd mini-production-ml-system
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt                          # exact env: pip install -r requirements.lock
 
-python -m pytest -q                                      # 44 tests, no dataset download needed
+python -m pytest -q                                      # 46 tests, no dataset download needed
 uvicorn serving.app:app --port 8000                      # serve the committed artifacts
 ```
 
@@ -145,7 +145,7 @@ mini-production-ml-system/
 ├── monitoring/
 │   ├── drift.py            PSI · KS · null-rate monitor (CLI, exit code 2 on ALERT)
 │   └── simulate_drift.py   natural + injected drift experiment
-├── tests/                  schemas, inference, resilience, API contract, drift (44 tests)
+├── tests/                  schemas, inference, resilience, API contract, drift (46 tests)
 ├── scripts/validate_system.py   one-command end-to-end validation (10 steps, 83 checks)
 ├── notebooks/              Colab walkthrough (executed)
 ├── reports/                metrics JSON/CSV + figures written by the scripts

@@ -159,7 +159,7 @@ python -m src.anomaly
 
 **Why this step.** Contracts (input schema, output range, error codes, fallback behaviour, drift maths) must not silently break when the code changes.
 
-**How it runs.** `pytest` runs 44 tests in four files. `test_schemas.py` checks Pydantic validation. `test_inference.py` covers artifact/metadata consistency, determinism, single vs batch parity, imputation, clipping, fallback, the contract-mismatch guard, the low-confidence rule, the latency budget (slow-model injection), the circuit breaker (open → half-open → closed) and the heuristic tier. `test_api.py` checks the HTTP contract via TestClient. `test_drift.py` checks PSI/alert logic. Tests use the committed artifacts and sample, so the full dataset is not needed.
+**How it runs.** `pytest` runs 46 tests in four files. `test_schemas.py` checks Pydantic validation. `test_inference.py` covers artifact/metadata consistency, determinism, single vs batch parity, imputation, clipping, fallback, the contract-mismatch guard, the low-confidence rule, the latency budget (slow-model injection), the circuit breaker (open → half-open → closed), start-up warm-up and the heuristic tier. `test_api.py` checks the HTTP contract via TestClient. `test_drift.py` checks PSI/alert logic. Tests use the committed artifacts and sample, so the full dataset is not needed.
 
 ```bash
 python -m pytest -q
@@ -167,12 +167,12 @@ python -m pytest -q
 
 | Input / parameter | Description |
 |---|---|
-| `tests/*.py` | 44 test cases |
+| `tests/*.py` | 46 test cases |
 | `artifacts/, data/sample_unseen.csv` | committed fixtures |
 
 | Output | Description |
 |---|---|
-| Console summary | e.g. `44 passed`; non-zero exit on any failure |
+| Console summary | e.g. `46 passed`; non-zero exit on any failure |
 | `.github/workflows/ci.yml` | the same tests run automatically on every GitHub push |
 
 **Validation (2/2 checks passed, 3.6 s).** ✅ pytest exit code 0; ✅ all tests passed

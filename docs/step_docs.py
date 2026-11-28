@@ -83,13 +83,13 @@ STEPS = [
     {
         "id": "S4", "title": "Unit & integration tests",
         "why": "Contracts (input schema, output range, error codes, fallback behaviour, drift maths) must not silently break when the code changes.",
-        "how": "`pytest` runs 44 tests in four files. `test_schemas.py` checks Pydantic validation. `test_inference.py` covers artifact/metadata "
-               "consistency, determinism, single vs batch parity, imputation, clipping, fallback, the contract-mismatch guard, the low-confidence rule, the latency budget (slow-model injection), the circuit breaker (open → half-open → closed) and the heuristic tier. "
+        "how": "`pytest` runs 46 tests in four files. `test_schemas.py` checks Pydantic validation. `test_inference.py` covers artifact/metadata "
+               "consistency, determinism, single vs batch parity, imputation, clipping, fallback, the contract-mismatch guard, the low-confidence rule, the latency budget (slow-model injection), the circuit breaker (open → half-open → closed), start-up warm-up and the heuristic tier. "
                "`test_api.py` checks the HTTP contract via TestClient. `test_drift.py` checks PSI/alert logic. "
                "Tests use the committed artifacts and sample, so the full dataset is not needed.",
         "commands": ["python -m pytest -q"],
-        "inputs": [("tests/*.py", "44 test cases"), ("artifacts/, data/sample_unseen.csv", "committed fixtures")],
-        "outputs": [("Console summary", "e.g. `44 passed`; non-zero exit on any failure"),
+        "inputs": [("tests/*.py", "46 test cases"), ("artifacts/, data/sample_unseen.csv", "committed fixtures")],
+        "outputs": [("Console summary", "e.g. `46 passed`; non-zero exit on any failure"),
                     (".github/workflows/ci.yml", "the same tests run automatically on every GitHub push")],
         "impact": "A regression is caught before deployment. CI on GitHub shows a reviewer, at a glance, that the repository works.",
     },
