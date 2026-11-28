@@ -11,6 +11,7 @@ Protocol (test window is never touched here):
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import platform
@@ -173,12 +174,16 @@ def main() -> None:
     ref = build_reference(Xtr, best.predict_proba(Xtr)[:, 1])
     REFERENCE_FILE.write_text(json.dumps(ref))
 
+    # Content-addressed version: identical model bytes -> identical version label,
+    # so a deterministic re-train never looks like a new model in logs/monitoring.
+    artifact_sha = hashlib.sha256(PIPELINE_FILE.read_bytes()).hexdigest()
     clf = best.named_steps["clf"]
     importance = dict(sorted(zip(MODEL_FEATURES, clf.booster_.feature_importance("gain").round(1).tolist()),
                              key=lambda kv: -kv[1]))
     meta = {
         "model_name": "fraud-lgbm",
-        "model_version": datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + best_name,
+        "model_version": f"{best_name}-{artifact_sha[:10]}",
+        "artifact_sha256": artifact_sha,
         "selected_candidate": best_name,
         "trained_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "input_features": RAW_INPUT_FEATURES,

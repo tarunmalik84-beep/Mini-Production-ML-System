@@ -2,7 +2,7 @@
   "iforest": {
     "n_estimators": 300,
     "max_samples": 4096,
-    "fit_seconds": 1.6,
+    "fit_seconds": 1.9,
     "val_pr_auc": 0.029487607745761712,
     "test_pr_auc": 0.06604136267110873,
     "test_recall_in_top1pct": 0.581081081081081,

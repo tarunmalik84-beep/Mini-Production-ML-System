@@ -133,8 +133,8 @@ STEPS = [
         "why": "Production readiness is measured, not assumed. The authorisation path has a latency budget, and capacity planning needs requests/s per worker.",
         "how": "`serving/benchmark.py` starts real uvicorn servers and sends varied payloads after 50 warm-up calls. It runs these experiments: A in-process model call, "
                "B sequential HTTP, C 1/8/32 concurrent clients (with the share of requests that degraded), D batch endpoint (100 and 1,000 records), "
-               "E fallback mode, E2 heuristic-only mode, F batch-CLI throughput, and G fault injection (primary slowed by +200 ms, with and without "
-               "the latency budget and breaker). It reports p50/p95/p99, req/s and error rate.",
+               "E fallback mode, E2 heuristic-only mode, F batch-CLI throughput, G fault injection (primary slowed by +200 ms, with and without "
+               "the latency budget and breaker) and H the budget's own overhead on a healthy model. It reports p50/p95/p99, req/s and error rate.",
         "commands": ["python -m serving.benchmark            # full: 2,000 requests per experiment",
                      "python -m serving.benchmark -n 400     # quicker (Colab)"],
         "inputs": [("-n", "requests per experiment (default 2,000)"), ("--url", "benchmark an already-running service instead"),
@@ -179,7 +179,7 @@ STEPS = [
     {
         "id": "S10", "title": "One-command end-to-end validation",
         "why": "A reviewer, or a future you, needs one command that proves the whole system works on a fresh machine.",
-        "how": "`scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 81 checks on their "
+        "how": "`scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 83 checks on their "
                "outputs. Examples: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones, PR-AUC ≥ 0.70, "
                "cost ordering, API status codes, batch ids preserved, p99 < 50 ms, drift alerts fire where expected.",
         "commands": ["python -m scripts.validate_system            # full (~3–8 min)",
@@ -188,7 +188,7 @@ STEPS = [
         "inputs": [("--quick", "400 instead of 2,000 benchmark requests"), ("--only", "subset of step ids")],
         "outputs": [("reports/VALIDATION_REPORT.md", "human-readable PASS/FAIL per step and check"),
                     ("reports/validation_report.json", "machine-readable results"), ("Exit code", "0 only if every check passes")],
-        "impact": "Turns 'it should work' into evidence: 10/10 steps and 81/81 checks pass on Python 3.12 and 3.13. The model is byte-identical "
+        "impact": "Turns 'it should work' into evidence: 10/10 steps and 83/83 checks pass on Python 3.12 and 3.13. The model is byte-identical "
                   "after retraining, so the results are fully reproducible.",
     },
 ]

@@ -1,8 +1,9 @@
 {
   "model_name": "fraud-lgbm",
-  "model_version": "20261128-lgbm_wsqrt_nl31",
+  "model_version": "lgbm_wsqrt_nl31-6e764aab5a",
+  "artifact_sha256": "6e764aab5a14994fb5c182dd45975ee9a99a2a2dd5d9e1d70b13d444cac1444d",
   "selected_candidate": "lgbm_wsqrt_nl31",
-  "trained_at_utc": "2026-11-28T13:20:24+00:00",
+  "trained_at_utc": "2026-11-28T13:59:16+00:00",
   "input_features": [
     "Time",
     "V1",

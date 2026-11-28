@@ -118,6 +118,8 @@ def s2_train(_):
               f"{sel[best]:.4f} vs {sel['logreg_balanced']:.4f}"),
         check("dummy baseline PR-AUC ~ prevalence (< 0.01)", sel["dummy_prior"] < 0.01, f"{sel['dummy_prior']:.4f}"),
         check("decision threshold in (0,1)", 0 < meta["decision_threshold"] < 1, meta["decision_threshold"]),
+        check("model_version is content-addressed (stable across identical re-trains)",
+              meta["model_version"].endswith(sha256(ART / "fraud_pipeline.joblib")[:10]), meta["model_version"]),
         check("metadata records data hash, cut-offs, env versions",
               all(k in meta for k in ("data", "env", "hyperparameters", "model_version")), meta["model_version"]),
     ]
@@ -260,6 +262,10 @@ def s7_benchmark(args):
         check("slow primary: latency budget caps p99 below 100 ms (vs >200 ms without)",
               b["G_fault_injection"]["budget_50ms_no_breaker"]["p99_ms"] < 100 < b["G_fault_injection"]["no_budget"]["p99_ms"],
               f"{b['G_fault_injection']['no_budget']['p99_ms']:.0f} -> {b['G_fault_injection']['budget_50ms_no_breaker']['p99_ms']:.0f} ms"),
+        check("latency budget costs < 2 ms at p95 on a healthy model",
+              b["H_budget_overhead"]["budget_50ms"]["p95_ms"] - b["H_budget_overhead"]["no_budget"]["p95_ms"] < 2,
+              f"p50 {b['H_budget_overhead']['budget_50ms']['p50_ms'] - b['H_budget_overhead']['no_budget']['p50_ms']:+.2f} ms, "
+              f"p95 {b['H_budget_overhead']['budget_50ms']['p95_ms'] - b['H_budget_overhead']['no_budget']['p95_ms']:+.2f} ms"),
         check("slow primary: circuit breaker restores p50 < 10 ms",
               b["G_fault_injection"]["budget_50ms_breaker_5"]["p50_ms"] < 10,
               f"p50 {b['G_fault_injection']['budget_50ms_breaker_5']['p50_ms']:.1f} ms"),

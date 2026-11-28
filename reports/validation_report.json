@@ -1,12 +1,12 @@
 {
-  "run_at_utc": "2026-11-28T13:24:13+00:00",
+  "run_at_utc": "2026-11-28T14:03:36+00:00",
   "python": "3.13.18",
   "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
   "quick": false,
   "steps_passed": 10,
   "steps_total": 10,
-  "checks_passed": 81,
-  "checks_total": 81,
+  "checks_passed": 83,
+  "checks_total": 83,
   "steps": [
     {
       "id": "S0",
@@ -98,7 +98,7 @@
       "name": "Data ingestion, cleaning & leak-free split",
       "command": "python -m src.data_pipeline",
       "passed": true,
-      "seconds": 2.8,
+      "seconds": 3.1,
       "checks": [
         {
           "check": "exit code 0",
@@ -146,14 +146,14 @@
           "detail": "2000"
         }
       ],
-      "output_tail": "  \"test_time_range_h\": [\n    40.34,\n    48.0\n  ],\n  \"cutoffs_seconds\": {\n    \"train_end_exclusive\": 120393.0,\n    \"val_end_exclusive\": 145234.0\n  }\n}\n2026-11-28 17:19:34,664 data_pipeline INFO dataset present at /home/claude/mini-production-ml-system/data/creditcard.csv\n2026-11-28 17:19:34,734 data_pipeline INFO checksum OK (33a178be6517\u2026)\n2026-11-28 17:19:36,024 data_pipeline INFO dropped 1081 exact duplicate rows (284807 -> 283726)"
+      "output_tail": "  \"test_time_range_h\": [\n    40.34,\n    48.0\n  ],\n  \"cutoffs_seconds\": {\n    \"train_end_exclusive\": 120393.0,\n    \"val_end_exclusive\": 145234.0\n  }\n}\n2026-11-28 17:58:25,339 data_pipeline INFO dataset present at /home/claude/mini-production-ml-system/data/creditcard.csv\n2026-11-28 17:58:25,415 data_pipeline INFO checksum OK (33a178be6517\u2026)\n2026-11-28 17:58:26,851 data_pipeline INFO dropped 1081 exact duplicate rows (284807 -> 283726)"
     },
     {
       "id": "S2",
       "name": "Training, model selection & artifact export",
       "command": "python -m src.train",
       "passed": true,
-      "seconds": 48.1,
+      "seconds": 48.9,
       "checks": [
         {
           "check": "exit code 0",
@@ -191,9 +191,14 @@
           "detail": "0.64"
         },
         {
+          "check": "model_version is content-addressed (stable across identical re-trains)",
+          "passed": true,
+          "detail": "lgbm_wsqrt_nl31-6e764aab5a"
+        },
+        {
           "check": "metadata records data hash, cut-offs, env versions",
           "passed": true,
-          "detail": "20261128-lgbm_wsqrt_nl31"
+          "detail": "lgbm_wsqrt_nl31-6e764aab5a"
         },
         {
           "check": "retrained fraud_pipeline.joblib byte-identical to committed artifact (determinism)",
@@ -206,14 +211,14 @@
           "detail": "db346d289c260b39"
         }
       ],
-      "output_tail": "2026-11-28 17:19:40,491 train INFO dummy_prior            val PR-AUC=0.0010 ROC-AUC=0.5000 (0.2s)\n2026-11-28 17:19:41,255 train INFO logreg_balanced        val PR-AUC=0.7668 ROC-AUC=0.9733 (0.7s)\n2026-11-28 17:19:46,899 train INFO lgbm_w1_nl15           val PR-AUC=0.7711 ROC-AUC=0.9822 (5.2s)\n2026-11-28 17:19:54,142 train INFO lgbm_w1_nl31           val PR-AUC=0.7759 ROC-AUC=0.9839 (6.6s)\n2026-11-28 17:20:00,255 train INFO lgbm_wsqrt_nl15        val PR-AUC=0.7645 ROC-AUC=0.9822 (5.6s)\n2026-11-28 17:20:07,892 train INFO lgbm_wsqrt_nl31        val PR-AUC=0.7805 ROC-AUC=0.9829 (7.0s)\n2026-11-28 17:20:13,901 train INFO lgbm_wfull_nl15        val PR-AUC=0.7489 ROC-AUC=0.9396 (5.5s)\n2026-11-28 17:20:21,787 train INFO lgbm_wfull_nl31        val PR-AUC=0.7410 ROC-AUC=0.8897 (7.2s)\n2026-11-28 17:20:21,793 train INFO selected lgbm_wsqrt_nl31\n2026-11-28 17:20:22,546 train INFO cost-optimal threshold: model=0.6400 fallback=0.9999\n2026-11-28 17:20:22,561 train INFO heuristic rule: flag if V14 <= -4.2828 (val cost 5220 EUR)\n2026-11-28 17:20:25,777 train INFO artifacts written to /home/claude/mini-production-ml-system/artifacts"
+      "output_tail": "2026-11-28 17:58:30,799 train INFO dummy_prior            val PR-AUC=0.0010 ROC-AUC=0.5000 (0.2s)\n2026-11-28 17:58:31,838 train INFO logreg_balanced        val PR-AUC=0.7668 ROC-AUC=0.9733 (1.0s)\n2026-11-28 17:58:38,066 train INFO lgbm_w1_nl15           val PR-AUC=0.7711 ROC-AUC=0.9822 (5.8s)\n2026-11-28 17:58:45,677 train INFO lgbm_w1_nl31           val PR-AUC=0.7759 ROC-AUC=0.9839 (7.0s)\n2026-11-28 17:58:51,779 train INFO lgbm_wsqrt_nl15        val PR-AUC=0.7645 ROC-AUC=0.9822 (5.6s)\n2026-11-28 17:58:59,974 train INFO lgbm_wsqrt_nl31        val PR-AUC=0.7805 ROC-AUC=0.9829 (7.5s)\n2026-11-28 17:59:05,507 train INFO lgbm_wfull_nl15        val PR-AUC=0.7489 ROC-AUC=0.9396 (5.0s)\n2026-11-28 17:59:13,106 train INFO lgbm_wfull_nl31        val PR-AUC=0.7410 ROC-AUC=0.8897 (6.9s)\n2026-11-28 17:59:13,116 train INFO selected lgbm_wsqrt_nl31\n2026-11-28 17:59:13,830 train INFO cost-optimal threshold: model=0.6400 fallback=0.9999\n2026-11-28 17:59:13,843 train INFO heuristic rule: flag if V14 <= -4.2828 (val cost 5220 EUR)\n2026-11-28 17:59:16,891 train INFO artifacts written to /home/claude/mini-production-ml-system/artifacts"
     },
     {
       "id": "S3",
       "name": "Held-out test evaluation + anomaly comparison",
       "command": "python -m src.evaluate && python -m src.anomaly",
       "passed": true,
-      "seconds": 37.7,
+      "seconds": 37.6,
       "checks": [
         {
           "check": "exit code 0",
@@ -261,14 +266,14 @@
           "detail": "IForest PR-AUC 0.066 vs LightGBM 0.793"
         }
       ],
-      "output_tail": "  },\n  \"complementarity\": {\n    \"frauds_missed_by_lightgbm\": 20,\n    \"of_which_in_iforest_top1pct\": 3\n  },\n  \"blend\": {\n    \"weight_on_lightgbm_chosen_on_val\": 1.0,\n    \"val_pr_auc\": 0.7804547169354418,\n    \"test_pr_auc\": 0.79305407154565\n  }\n}\n2026-11-28 17:20:58,557 data_pipeline INFO dropped 1081 exact duplicate rows (284807 -> 283726)"
+      "output_tail": "  },\n  \"complementarity\": {\n    \"frauds_missed_by_lightgbm\": 20,\n    \"of_which_in_iforest_top1pct\": 3\n  },\n  \"blend\": {\n    \"weight_on_lightgbm_chosen_on_val\": 1.0,\n    \"val_pr_auc\": 0.7804547169354418,\n    \"test_pr_auc\": 0.79305407154565\n  }\n}\n2026-11-28 17:59:49,055 data_pipeline INFO dropped 1081 exact duplicate rows (284807 -> 283726)"
     },
     {
       "id": "S4",
       "name": "Unit & integration tests",
       "command": "python -m pytest -q",
       "passed": true,
-      "seconds": 3.1,
+      "seconds": 3.6,
       "checks": [
         {
           "check": "pytest exit code 0",
@@ -281,19 +286,19 @@
           "detail": "44 passed"
         }
       ],
-      "output_tail": "............................................                             [100%]\n44 passed in 2.40s"
+      "output_tail": "............................................                             [100%]\n44 passed in 2.66s"
     },
     {
       "id": "S5",
       "name": "Online serving (FastAPI) smoke test",
       "command": "uvicorn serving.app:app --port 8000",
       "passed": true,
-      "seconds": 1.3,
+      "seconds": 1.6,
       "checks": [
         {
           "check": "GET /health -> 200 ok, breaker closed, 50 ms budget",
           "passed": true,
-          "detail": "{'status': 'ok', 'primary_loaded': True, 'fallback_loaded': True, 'heuristic_available': True, 'circuit_breaker': 'closed', 'latency_budget_ms': 50.0, 'model_version': '20261128-lgbm_wsqrt_nl31'}"
+          "detail": "{'status': 'ok', 'primary_loaded': True, 'fallback_loaded': True, 'heuristic_available': True, 'circuit_breaker': 'closed', 'latency_budget_ms': 50.0, 'model_version': 'lgbm_wsqrt_nl31-6e764aab5a'}"
         },
         {
           "check": "POST /predict valid -> 200, probability in [0,1]",
@@ -303,7 +308,7 @@
         {
           "check": "response echoes transaction_id + X-Request-ID header",
           "passed": true,
-          "detail": "f1816e6cb05d"
+          "detail": "5c6986219b4a"
         },
         {
           "check": "missing field -> 422 INVALID_PAYLOAD",
@@ -318,22 +323,22 @@
         {
           "check": "POST /predict/batch 50 records -> 200, ids in order",
           "passed": true,
-          "detail": "n=50, 6.204 ms"
+          "detail": "n=50, 7.232 ms"
         },
         {
           "check": "GET /metrics counts requests and errors",
           "passed": true,
-          "detail": "{'requests': 4, 'errors_4xx': 2, 'errors_5xx': 0, 'fallback': 0, 'heuristic': 0, 'flagged': 0, 'primary_errors': 0, 'primary_timeouts': 0, 'circuit_breaker': 'closed', 'breaker_times_opened': 0, 'latency_ms_p50': 14.755313000023307, 'latency_ms_p95': 21.16180370001075, 'latency_ms_p99': 21.731269540009635, 'window': 2}"
+          "detail": "{'requests': 4, 'errors_4xx': 2, 'errors_5xx': 0, 'fallback': 0, 'heuristic': 0, 'flagged': 0, 'primary_errors': 0, 'primary_timeouts': 0, 'circuit_breaker': 'closed', 'breaker_times_opened': 0, 'latency_ms_p50': 16.91397650000681, 'latency_ms_p95': 24.063311449953062, 'latency_ms_p99': 24.698807889948284, 'window': 2}"
         }
       ],
-      "output_tail": "GET /health -> 200 {\"status\":\"ok\",\"primary_loaded\":true,\"fallback_loaded\":true,\"heuristic_available\":true,\"circuit_breaker\":\"closed\",\"latency_budget_ms\":50.0,\"model_version\":\"20261128-lgbm_wsqrt_nl31\"}\nPOST /predict -> 200 {\"transaction_id\":\"txn-227008\",\"fraud_probability\":4e-6,\"is_fraud\":false,\"decision\":\"APPROVE\",\"threshold\":0.64,\"model_version\":\"20261128-lgbm_wsqrt_nl31\",\"scorer\":\"primary\",\"warnings\":[]}\nPOST /predict (no Amount) -> 422 {\"error_code\":\"INVALID_PAYLOAD\",\"message\":\"request failed schema validation\",\"request_id\":\"981ab3ac6901\",\"details\":[{\"loc\":[\"body\",\"Amount\"],\"msg\":\"Field requir\nGET /metrics -> {'requests': 4, 'errors_4xx': 2, 'errors_5xx': 0, 'fallback': 0, 'heuristic': 0, 'flagged': 0, 'primary_errors': 0, 'primary_timeouts': 0, 'circuit_breaker': 'closed', 'breaker_times_opened': 0, 'latency_ms_p50': 14.755313000023307, 'latency_ms_p95': 21.16180370001075, 'latency_ms_p99': 21.731269540009635, 'window': 2}"
+      "output_tail": "GET /health -> 200 {\"status\":\"ok\",\"primary_loaded\":true,\"fallback_loaded\":true,\"heuristic_available\":true,\"circuit_breaker\":\"closed\",\"latency_budget_ms\":50.0,\"model_version\":\"lgbm_wsqrt_nl31-6e764aab5a\"}\nPOST /predict -> 200 {\"transaction_id\":\"txn-227008\",\"fraud_probability\":4e-6,\"is_fraud\":false,\"decision\":\"APPROVE\",\"threshold\":0.64,\"model_version\":\"lgbm_wsqrt_nl31-6e764aab5a\",\"scorer\":\"primary\",\"warnings\":[]}\nPOST /predict (no Amount) -> 422 {\"error_code\":\"INVALID_PAYLOAD\",\"message\":\"request failed schema validation\",\"request_id\":\"f12b56311ce8\",\"details\":[{\"loc\":[\"body\",\"Amount\"],\"msg\":\"Field requir\nGET /metrics -> {'requests': 4, 'errors_4xx': 2, 'errors_5xx': 0, 'fallback': 0, 'heuristic': 0, 'flagged': 0, 'primary_errors': 0, 'primary_timeouts': 0, 'circuit_breaker': 'closed', 'breaker_times_opened': 0, 'latency_ms_p50': 16.91397650000681, 'latency_ms_p95': 24.063311449953062, 'latency_ms_p99': 24.698807889948284, 'window': 2}"
     },
     {
       "id": "S6",
       "name": "Batch scoring CLI",
       "command": "python -m serving.predict_batch --input ... --output ... --id-col transaction_id",
       "passed": true,
-      "seconds": 1.0,
+      "seconds": 1.2,
       "checks": [
         {
           "check": "exit code 0",
@@ -358,7 +363,7 @@
         {
           "check": "throughput logged",
           "passed": true,
-          "detail": "33,627 rec/s"
+          "detail": "29,007 rec/s"
         },
         {
           "check": "missing required column -> exit code 1 (fail fast)",
@@ -366,14 +371,14 @@
           "detail": "1"
         }
       ],
-      "output_tail": "2026-11-28 17:21:08,840 model_service INFO loaded primary model from /home/claude/mini-production-ml-system/artifacts/fraud_pipeline.joblib\n2026-11-28 17:21:08,840 model_service INFO loaded fallback model from /home/claude/mini-production-ml-system/artifacts/fallback_logreg.joblib\n2026-11-28 17:21:08,841 predict_batch INFO service status=ok model_version=20261128-lgbm_wsqrt_nl31\n2026-11-28 17:21:08,900 predict_batch INFO scored 2000 rows (3 flagged, scorer=primary)\n2026-11-28 17:21:08,900 predict_batch INFO DONE 2000 records in 0.06s -> 33627 records/sec, output=/home/claude/mini-production-ml-system/reports/scored_sample.csv"
+      "output_tail": "2026-11-28 18:00:00,703 model_service INFO loaded primary model from /home/claude/mini-production-ml-system/artifacts/fraud_pipeline.joblib\n2026-11-28 18:00:00,704 model_service INFO loaded fallback model from /home/claude/mini-production-ml-system/artifacts/fallback_logreg.joblib\n2026-11-28 18:00:00,705 predict_batch INFO service status=ok model_version=lgbm_wsqrt_nl31-6e764aab5a\n2026-11-28 18:00:00,773 predict_batch INFO scored 2000 rows (3 flagged, scorer=primary)\n2026-11-28 18:00:00,774 predict_batch INFO DONE 2000 records in 0.07s -> 29007 records/sec, output=/home/claude/mini-production-ml-system/reports/scored_sample.csv"
     },
     {
       "id": "S7",
       "name": "Latency & throughput benchmark",
       "command": "python -m serving.benchmark",
       "passed": true,
-      "seconds": 170.6,
+      "seconds": 200.0,
       "checks": [
         {
           "check": "exit code 0",
@@ -383,7 +388,7 @@
         {
           "check": "sequential /predict p99 < 50 ms (SLO)",
           "passed": true,
-          "detail": "p50 5.3 / p95 6.3 / p99 7.5 ms"
+          "detail": "p50 5.7 / p95 7.4 / p99 8.3 ms"
         },
         {
           "check": "0 % errors under 1/8/32 concurrent clients",
@@ -393,7 +398,7 @@
         {
           "check": "batch scoring > 10,000 records/s",
           "passed": true,
-          "detail": "77,157 rec/s"
+          "detail": "75,434 rec/s"
         },
         {
           "check": "degraded (fallback) mode p99 < 50 ms",
@@ -408,7 +413,12 @@
         {
           "check": "slow primary: latency budget caps p99 below 100 ms (vs >200 ms without)",
           "passed": true,
-          "detail": "208 -> 58 ms"
+          "detail": "208 -> 57 ms"
+        },
+        {
+          "check": "latency budget costs < 2 ms at p95 on a healthy model",
+          "passed": true,
+          "detail": "p50 +0.33 ms, p95 +1.01 ms"
         },
         {
           "check": "slow primary: circuit breaker restores p50 < 10 ms",
@@ -423,7 +433,7 @@
       "name": "Robustness / edge-case matrix",
       "command": "python -m serving.robustness",
       "passed": true,
-      "seconds": 1.6,
+      "seconds": 1.9,
       "checks": [
         {
           "check": "exit code 0",
@@ -461,14 +471,14 @@
           "detail": ""
         }
       ],
-      "output_tail": "HTTP Request: POST http://testserver/predict \"HTTP/1.1 422 Unprocessable Content\"\n{\"event\": \"request\", \"rid\": \"0ca7bc016ea2\", \"path\": \"/predict\", \"status\": 422, \"ms\": 0.293}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 422 Unprocessable Content\"\n{\"event\": \"request\", \"rid\": \"2afc1796adee\", \"path\": \"/predict\", \"status\": 200, \"ms\": 4.573}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 200 OK\"\nprimary exceeded latency budget (50 ms); degrading\n{\"event\": \"request\", \"rid\": \"5b27932ec2be\", \"path\": \"/predict\", \"status\": 200, \"ms\": 55.577}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 200 OK\"\n{\"event\": \"request\", \"rid\": \"9e2ce9a9989c\", \"path\": \"/predict\", \"status\": 200, \"ms\": 2.828}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 200 OK\"\n{\"event\": \"request\", \"rid\": \"957f432db48d\", \"path\": \"/predict\", \"status\": 503, \"ms\": 2.059}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 503 Service Unavailable\""
+      "output_tail": "HTTP Request: POST http://testserver/predict \"HTTP/1.1 422 Unprocessable Content\"\n{\"event\": \"request\", \"rid\": \"0476a0f8afa2\", \"path\": \"/predict\", \"status\": 422, \"ms\": 0.305}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 422 Unprocessable Content\"\n{\"event\": \"request\", \"rid\": \"58209de62aa1\", \"path\": \"/predict\", \"status\": 200, \"ms\": 4.786}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 200 OK\"\nprimary exceeded latency budget (50 ms); degrading\n{\"event\": \"request\", \"rid\": \"d0fcb3300aad\", \"path\": \"/predict\", \"status\": 200, \"ms\": 56.091}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 200 OK\"\n{\"event\": \"request\", \"rid\": \"412c22015fdc\", \"path\": \"/predict\", \"status\": 200, \"ms\": 2.807}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 200 OK\"\n{\"event\": \"request\", \"rid\": \"1a854899d6d6\", \"path\": \"/predict\", \"status\": 503, \"ms\": 2.323}\nHTTP Request: POST http://testserver/predict \"HTTP/1.1 503 Service Unavailable\""
     },
     {
       "id": "S9",
       "name": "Drift monitoring experiment + CLI",
       "command": "python -m monitoring.simulate_drift",
       "passed": true,
-      "seconds": 9.3,
+      "seconds": 10.0,
       "checks": [
         {
           "check": "exit code 0",

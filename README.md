@@ -12,10 +12,10 @@ CLI, empirical latency/throughput profiling, and PSI/KS drift monitoring.
 | **PR-AUC** | **0.793** (95% CI 0.705–0.874) vs 0.748 logistic baseline, 0.0013 dummy |
 | Precision / recall @ cost-optimal threshold 0.64 | 0.857 / 0.730 (54 of 74 frauds caught, 9 false alarms) |
 | Expected cost | **€3,067** vs €3,436 baseline vs €8,838 with no model |
-| API latency, 1 client (p50 / p95 / p99) | **5.3 / 6.3 / 7.5 ms** |
-| End-to-end validation | **10/10 steps, 81/81 checks pass** ([report](reports/VALIDATION_REPORT.md)) |
-| Batch throughput | ~77,000 records/s |
-| Slow-model fault (+200 ms) | p99 208 ms → **58 ms** with 50 ms budget; p50 3.1 ms once the circuit breaker opens |
+| API latency, 1 client (p50 / p95 / p99) | **5.7 / 7.4 / 8.3 ms** |
+| End-to-end validation | **10/10 steps, 83/83 checks pass** ([report](reports/VALIDATION_REPORT.md)) |
+| Batch throughput | ~75,000 records/s |
+| Slow-model fault (+200 ms) | p99 208 ms → **57 ms** with 50 ms budget; p50 3.1 ms once the circuit breaker opens |
 
 ![architecture](docs/architecture.png)
 
@@ -47,7 +47,7 @@ make drift        # drift scenarios -> reports/drift_scenarios.csv
 ```
 (Without `make`, run the module shown in the `Makefile`, e.g. `python -m src.train`.)
 
-**Validate everything with one command.** This runs all 10 steps (S0–S9) as fresh subprocesses and asserts 81 checks:
+**Validate everything with one command.** This runs all 10 steps (S0–S9) as fresh subprocesses and asserts 83 checks:
 ```bash
 python -m scripts.validate_system            # or --quick for a shorter benchmark
 # -> reports/VALIDATION_REPORT.md  (PASS/FAIL per step and check)
@@ -146,10 +146,10 @@ mini-production-ml-system/
 │   ├── drift.py            PSI · KS · null-rate monitor (CLI, exit code 2 on ALERT)
 │   └── simulate_drift.py   natural + injected drift experiment
 ├── tests/                  schemas, inference, resilience, API contract, drift (44 tests)
-├── scripts/validate_system.py   one-command end-to-end validation (10 steps, 81 checks)
+├── scripts/validate_system.py   one-command end-to-end validation (10 steps, 83 checks)
 ├── notebooks/              Colab walkthrough (executed)
 ├── reports/                metrics JSON/CSV + figures written by the scripts
-└── docs/                   EXECUTION_GUIDE.md, architecture diagram, report PDF + its generator
+└── docs/                   EXECUTION_GUIDE.md, REQUIREMENTS_TRACEABILITY.md, architecture diagram, report PDF + its generator
 ```
 
 ## 6. Design summary
@@ -171,6 +171,8 @@ mini-production-ml-system/
 * **Monitoring**: PSI (warn 0.10 / alert 0.25), KS statistic, and per-feature null rate, measured
   against a rolling recent reference (for alerting) and against the training reference (for lineage),
   plus delayed-label rolling PR-AUC.
+
+Requirement-by-requirement mapping: [`docs/REQUIREMENTS_TRACEABILITY.md`](docs/REQUIREMENTS_TRACEABILITY.md).
 
 Full write-up: [`docs/MLME_Assignment_2025em1200357_Tarun_Malik.pdf`](docs/MLME_Assignment_2025em1200357_Tarun_Malik.pdf) (generated from the result files by `docs/build_report.py`).
 

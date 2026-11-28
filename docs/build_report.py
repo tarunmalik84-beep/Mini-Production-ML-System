@@ -37,6 +37,7 @@ Dbat = {r["batch_size"]: r for r in bm["D_http_batch"]}
 E = bm["E_http_fallback_sequential"]
 E2 = bm["E2_http_heuristic_sequential"]
 GF = bm["G_fault_injection"]
+HO = bm["H_budget_overhead"]
 an = json.loads((R / "anomaly_results.json").read_text())
 HR = tm["models"]["Heuristic rule (V14 cut)"]
 rule = meta["heuristic_rule"]
@@ -396,8 +397,8 @@ The breaker opens after 5 consecutive failures or timeouts, stays open for 30 s 
     ["Malformed / incomplete payload", "422 with field details; more than 5 imputed inputs → REVIEW", "18-case matrix (§5.2)"],
     ["Overload (beyond ~200 req/s per worker)", "Budget sheds a few requests to the fallback; scale workers on queue depth", f"{100 * C[32]['degraded_share']:.1f} % degraded at 32 clients, 0 errors"]], "small")}
 </div><div style="flex:0.55">{fig("fault_injection.png", "Fig. 8 – Primary slowed by +200 ms: the latency budget caps p99, and the breaker restores normal latency.")}</div></div>
-<p style="font-size:8.4pt">Trade-off: running the primary on a worker thread adds ≈0.5 ms to normal requests. Under overload the budget also trips on queued requests,
-which shows up as a small degraded share. That is acceptable because the fallback still scores, and it is an early capacity alarm.</p>
+<p style="font-size:8.4pt">Trade-off (interleaved HTTP A/B, budget off vs on): the thread hand-off costs {HO['budget_50ms']['p50_ms'] - HO['no_budget']['p50_ms']:+.1f} ms at p50 and
+{HO['budget_50ms']['p95_ms'] - HO['no_budget']['p95_ms']:+.1f} ms at p95. Under overload the budget also trips on queued requests; the fallback still scores, so this doubles as a capacity alarm.</p>
 
 <h2>6. Reproducibility &amp; repository</h2>
 <p>Repository: <a href="{REPO_URL}"><b>{REPO_URL}</b></a>. Direct dependencies are pinned in <code>requirements.txt</code>, and the full transitive environment is
@@ -433,7 +434,7 @@ feature store with a point-in-time-correct velocity feature (transactions per ca
 {tbl_app}
 <p style="font-size:8.3pt;color:#4a5866;margin-top:8px"><b>References.</b> Dal Pozzolo, A., Caelen, O., Johnson, R., Bontempi, G. (2015). Calibrating Probability with Undersampling for Unbalanced Classification. IEEE CIDM. ·
 ULB Machine Learning Group, <i>Credit Card Fraud Detection</i> dataset, Kaggle (ODbL). · Ke, G. et al. (2017). LightGBM: A Highly Efficient Gradient Boosting Decision Tree. NeurIPS. ·
-Saito, T., Rehmsmeier, M. (2015). The Precision-Recall Plot Is More Informative than the ROC Plot on Imbalanced Datasets. PLOS ONE..</p>
+Saito, T., Rehmsmeier, M. (2015). The Precision-Recall Plot Is More Informative than the ROC Plot on Imbalanced Datasets. PLOS ONE.</p>
 </body></html>"""
 
 (OUT / "report.html").write_text(html)

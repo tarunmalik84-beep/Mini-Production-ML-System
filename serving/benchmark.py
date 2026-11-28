@@ -14,6 +14,8 @@ Experiments
   F. offline batch throughput (records/sec) for the CLI scoring path
   G. fault injection (in-process): primary slowed by +200 ms, with/without the
      latency budget and circuit breaker
+  H. cost of the latency budget on a healthy model: two servers (budget off / on),
+     requests interleaved so machine noise hits both equally
 Results -> reports/benchmark.json and reports/figures/latency_*.png
 """
 from __future__ import annotations
@@ -179,6 +181,9 @@ def main(argv=None) -> int:
         print("F", rows[-1])
     out["F_batch_throughput"] = rows
 
+    if not args.url:
+        out["H_budget_overhead"] = budget_ab(records, args.n)
+        print("H", out["H_budget_overhead"])
     out["G_fault_injection"] = fault_injection(X, n=min(args.n, 300))
     for k, v in out["G_fault_injection"].items():
         print("G", k, v)
@@ -187,6 +192,25 @@ def main(argv=None) -> int:
     (REPORT_DIR / "benchmark.json").write_text(json.dumps(out, indent=2))
     _plot(out)
     return 0
+
+
+def budget_ab(records: list[dict], n: int) -> dict:
+    pa, ua = start_server({"LATENCY_BUDGET_MS": "0"})
+    pb, ub = start_server({"LATENCY_BUDGET_MS": "50"})
+    try:
+        la, lb = [], []
+        with httpx.Client(base_url=ua, timeout=10) as ca, httpx.Client(base_url=ub, timeout=10) as cb:
+            for i in range(50):
+                ca.post("/predict", json=records[i]); cb.post("/predict", json=records[i])
+            for i in range(n):
+                x = records[i % len(records)]
+                order = ((ca, la), (cb, lb)) if i % 2 else ((cb, lb), (ca, la))
+                for c, lat in order:
+                    t0 = time.perf_counter(); c.post("/predict", json=x); lat.append((time.perf_counter() - t0) * 1000)
+        return {"no_budget": pct(la), "budget_50ms": pct(lb)}
+    finally:
+        for p in (pa, pb):
+            p.terminate(); p.wait(timeout=10)
 
 
 class _SlowPrimary:
