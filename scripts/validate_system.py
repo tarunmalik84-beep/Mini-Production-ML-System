@@ -16,6 +16,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import platform
 import re
 import socket
@@ -33,10 +34,27 @@ PY = sys.executable
 
 
 # --------------------------------------------------------------------------- helpers
+# Ops overrides that change serving behaviour. Validation must test the *standard*
+# configuration, so they are stripped from every child process (a leftover
+# `os.environ["LATENCY_BUDGET_MS"] = ...` in a notebook must not leak in).
+OVERRIDES = ("LATENCY_BUDGET_MS", "FORCE_FALLBACK", "FORCE_HEURISTIC", "BREAKER_FAILURES", "BREAKER_COOLDOWN_S")
+
+
+def clean_env(**extra: str) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in OVERRIDES}
+    env.update(extra)
+    return env
+
+
+def tidy(text: str) -> str:
+    """Make logs portable: absolute repo paths -> '.'."""
+    return text.replace(str(ROOT) + os.sep, "./").replace(str(ROOT), ".")
+
+
 def run(cmd: list[str], timeout: int = 1800) -> tuple[int, str, float]:
     t0 = time.perf_counter()
-    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
-    return p.returncode, (p.stdout + p.stderr), time.perf_counter() - t0
+    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=clean_env())
+    return p.returncode, tidy(p.stdout + p.stderr), time.perf_counter() - t0
 
 
 def sha256(path: Path) -> str:
@@ -102,8 +120,24 @@ def s1_data(_):
     ]
 
 
+def committed_artifact(rel: str):
+    """Load the committed (HEAD) version of an artifact straight from git, or None."""
+    import io
+    import joblib
+    try:
+        blob = subprocess.run(["git", "show", f"HEAD:{rel}"], cwd=ROOT, capture_output=True, timeout=30)
+        return joblib.load(io.BytesIO(blob.stdout)) if blob.returncode == 0 else None
+    except Exception:
+        return None
+
+
 def s2_train(_):
+    import joblib
+    import pandas as pd
+    sys.path.insert(0, str(ROOT))
+    from src.config import RAW_INPUT_FEATURES
     before = {p.name: git_head_sha256(f"artifacts/{p.name}") for p in ART.glob("*.joblib")}
+    committed = {name: committed_artifact(f"artifacts/{name}") for name in before}
     rc, out, dt = run([PY, "-m", "src.train"])
     meta = json.loads((ART / "model_metadata.json").read_text())
     sel = {r["model"]: float(r["val_pr_auc"]) for r in read_csv(REPORTS / "model_selection.csv")}
@@ -123,10 +157,23 @@ def s2_train(_):
         check("metadata records data hash, cut-offs, env versions",
               all(k in meta for k in ("data", "env", "hyperparameters", "model_version")), meta["model_version"]),
     ]
-    for name, old in before.items():
-        if old:
-            checks.append(check(f"retrained {name} byte-identical to committed artifact (determinism)",
-                                sha256(ART / name) == old, sha256(ART / name)[:16]))
+    # Reproducibility. Bit-identical files are only guaranteed on the same CPU/BLAS;
+    # across hardware (e.g. Colab vs a laptop) the meaningful criterion is that the
+    # re-trained model makes the same predictions as the committed one.
+    X = pd.read_csv(ROOT / "data" / "sample_unseen.csv")[RAW_INPUT_FEATURES]
+    thr = {"fraud_pipeline.joblib": meta["decision_threshold"], "fallback_logreg.joblib": meta["fallback_threshold"]}
+    for name, old_model in committed.items():
+        if old_model is None:
+            continue
+        p_new = joblib.load(ART / name).predict_proba(X)[:, 1]
+        p_old = old_model.predict_proba(X)[:, 1]
+        mean_diff, max_diff = float(abs(p_new - p_old).mean()), float(abs(p_new - p_old).max())
+        same_dec = float(((p_new >= thr[name]) == (p_old >= thr[name])).mean())
+        identical = sha256(ART / name) == before[name]
+        checks.append(check(f"re-trained {name} reproduces committed predictions (2,000 unseen rows)",
+                            mean_diff < 1e-3 and same_dec >= 0.999,
+                            f"byte-identical={identical}, mean |Δp|={mean_diff:.1e}, max |Δp|={max_diff:.1e}, "
+                            f"same decisions={same_dec:.2%}"))
     return rc, out, dt, checks
 
 
@@ -175,7 +222,8 @@ def s5_api(_):
     port = free_port()
     t0 = time.perf_counter()
     proc = subprocess.Popen([PY, "-m", "uvicorn", "serving.app:app", "--port", str(port), "--log-level", "warning"],
-                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True,
+                            env=clean_env(LATENCY_BUDGET_MS="50"))
     url = f"http://127.0.0.1:{port}"
     checks, log = [], []
     try:
@@ -215,7 +263,7 @@ def s5_api(_):
                                 mt["requests"] >= 4 and mt["errors_4xx"] >= 2, mt))
     finally:
         proc.terminate(); proc.wait(timeout=10)
-    return 0, "\n".join(log), time.perf_counter() - t0, checks
+    return 0, tidy("\n".join(log)), time.perf_counter() - t0, checks
 
 
 def s6_batch(_):
@@ -359,7 +407,7 @@ def main(argv=None) -> int:
         except Exception as e:  # a crashed step is a failed step, never a silent skip
             rc, out, dt, checks = 1, repr(e), 0.0, [check("step ran without exception", False, repr(e))]
         ok = all(c["passed"] for c in checks)
-        tail = "\n".join(out.strip().splitlines()[-12:])
+        tail = tidy("\n".join(out.strip().splitlines()[-12:]))
         results.append({"id": sid, "name": name, "command": cmd, "passed": ok, "seconds": round(dt, 1),
                         "checks": checks, "output_tail": tail})
         print(f"     {'PASS' if ok else 'FAIL'}  ({sum(c['passed'] for c in checks)}/{len(checks)} checks, {dt:.1f}s)")

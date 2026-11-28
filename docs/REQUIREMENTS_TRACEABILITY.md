@@ -10,8 +10,8 @@ Every requirement of the assignment brief (*Design & Build a Mini Production ML 
 | Extreme class imbalance (<1 % fraud) | §2 table (0.20/0.10/0.13 %); §3.2 | `src/train.py` scale_pos_weight ablation + cost threshold | S2 11/11 |
 | Low-latency REST API design | §4, §5.1 | `serving/app.py`, `serving/model_service.py` (load once, n_jobs=1) | S7 9/9 |
 | Schema payload validation | §4 validation, §5.2 | `serving/schemas.py` (Pydantic v2, extra=forbid, ranges) | S4, S8 7/7 |
-| p95/p99 latency benchmarking | §5.1 table + Fig. 6 | `serving/benchmark.py` → `reports/benchmark.json` | p50/p95/p99 5.7/7.4/8.3 ms |
-| Fallback logic under service degradation | §5.4 + Fig. 8 | `serving/model_service.py` (budget, breaker, 4 tiers) | slow model p99 208→57 ms |
+| p95/p99 latency benchmarking | §5.1 table + Fig. 6 | `serving/benchmark.py` → `reports/benchmark.json` | p50/p95/p99 4.7/6.6/7.6 ms |
+| Fallback logic under service degradation | §5.4 + Fig. 8 | `serving/model_service.py` (budget, breaker, 4 tiers) | slow model p99 210→56 ms |
 
 ## Phase 1 · Problem formulation, ingestion & leak-free splitting
 
@@ -29,7 +29,7 @@ Every requirement of the assignment brief (*Design & Build a Mini Production ML 
 | Interpretable baseline | §3.2 (dummy, heuristic rule, logistic regression) | `src/train.py`, `src/evaluate.py` | S2/S3 9/9 |
 | Appropriate model; imbalance via class weight / threshold, not oversampling | §3.2 ablation, §3.3 | `src/train.py` | S2 |
 | Justified metrics (PR-AUC, F1-macro, cost) | §1 (why not accuracy), §3.3 table | `src/evaluate.py` | PR-AUC 0.793, F1-macro 0.894, cost €3,067 |
-| Artifact serialization | §4 decoupled artifacts | `artifacts/*.joblib`, `model_metadata.json` | S2 byte-identical re-train |
+| Artifact serialization | §4 decoupled artifacts | `artifacts/*.joblib`, `model_metadata.json` | S2 re-train reproduces committed predictions |
 
 ## Phase 3 · Production architecture & inference
 
@@ -69,7 +69,7 @@ Every requirement of the assignment brief (*Design & Build a Mini Production ML 
 
 ## Extras do not change the final output
 
-Verified by comparing the commit before the extras (`caa9634`) with the current code on identical inputs:
+Verified by comparing the commit before the extras (`d48939c`) with the current code on identical inputs:
 
 | What was compared | Result |
 |---|---|
@@ -79,6 +79,6 @@ Verified by comparing the commit before the extras (`caa9634`) with the current 
 | 50 single `/predict` + 200 `/predict/batch` API responses | identical in every field except the version label (date-based → content hash, so identical models now keep one label) |
 | 422 error contract | identical |
 | `/health` | all original fields unchanged; three fields added (`heuristic_available`, `circuit_breaker`, `latency_budget_ms`) |
-| Normal-path latency (HTTP, interleaved A/B: budget off vs on) | p50 +0.3 ms, p95 +1.0 ms, p99 -0.1 ms; far below the 50 ms SLO |
+| Normal-path latency (HTTP, interleaved A/B: budget off vs on) | p50 +0.5 ms, p95 +0.3 ms, p99 +0.1 ms; far below the 50 ms SLO |
 
 The extras only change behaviour when something is wrong (a slow or failed model), plus one additional baseline row and one additional analysis (anomaly detection) in the report.

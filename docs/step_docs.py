@@ -17,7 +17,7 @@ STEPS = [
         "outputs": [("Virtual environment", "isolated interpreter with the pinned packages"),
                     ("S0 checks", "one PASS/FAIL per pinned package")],
         "impact": "Removes 'works on my machine' failures. The artifacts trained in S2 load and score identically everywhere. "
-                  "Validated: the retrained model is byte-identical on Python 3.12 and 3.13.",
+                  "Validated: on the same machine the retrained model is byte-identical on Python 3.12 and 3.13; on other hardware (e.g. Colab) it reproduces the committed predictions.",
     },
     {
         "id": "S1", "title": "Data ingestion, cleaning & leak-free temporal split",
@@ -180,7 +180,8 @@ STEPS = [
         "id": "S10", "title": "One-command end-to-end validation",
         "why": "A reviewer, or a future you, needs one command that proves the whole system works on a fresh machine.",
         "how": "`scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 83 checks on their "
-               "outputs. Examples: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones, PR-AUC ≥ 0.70, "
+               "outputs, always in the standard configuration (ops overrides such as `LATENCY_BUDGET_MS` are stripped). Examples: checksum verified, "
+               "leakage audit passes, the re-trained model reproduces the committed model's predictions (byte-identical on the same hardware), PR-AUC ≥ 0.70, "
                "cost ordering, API status codes, batch ids preserved, p99 < 50 ms, drift alerts fire where expected.",
         "commands": ["python -m scripts.validate_system            # full (~3–8 min)",
                      "python -m scripts.validate_system --quick    # shorter benchmark",
@@ -188,7 +189,7 @@ STEPS = [
         "inputs": [("--quick", "400 instead of 2,000 benchmark requests"), ("--only", "subset of step ids")],
         "outputs": [("reports/VALIDATION_REPORT.md", "human-readable PASS/FAIL per step and check"),
                     ("reports/validation_report.json", "machine-readable results"), ("Exit code", "0 only if every check passes")],
-        "impact": "Turns 'it should work' into evidence: 10/10 steps and 83/83 checks pass on Python 3.12 and 3.13. The model is byte-identical "
-                  "after retraining, so the results are fully reproducible.",
+        "impact": "Turns 'it should work' into evidence: 10/10 steps and 83/83 checks pass on Python 3.12 and 3.13. Retraining reproduces the committed "
+                  "model (byte-identical on the same hardware, same predictions elsewhere), so the results are reproducible.",
     },
 ]

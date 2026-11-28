@@ -72,7 +72,7 @@ python -m scripts.validate_system --only S0
 
 **Validation (15/15 checks passed, 0.0 s).** ✅ Python >= 3.11; ✅ numpy==2.5.3; ✅ pandas==3.0.5; ✅ scipy==1.18.1; ✅ scikit-learn==1.9.1; ✅ lightgbm==4.7.0; ✅ joblib==1.6.0; ✅ fastapi==0.165.0; ✅ starlette==1.7.0; ✅ pydantic==2.13.5; ✅ pydantic_core==2.46.5; ✅ uvicorn==0.54.0; ✅ matplotlib==3.11.2; ✅ httpx==0.29.0; ✅ pytest==9.1.1
 
-**Impact on the ML system.** Removes 'works on my machine' failures. The artifacts trained in S2 load and score identically everywhere. Validated: the retrained model is byte-identical on Python 3.12 and 3.13.
+**Impact on the ML system.** Removes 'works on my machine' failures. The artifacts trained in S2 load and score identically everywhere. Validated: on the same machine the retrained model is byte-identical on Python 3.12 and 3.13; on other hardware (e.g. Colab) it reproduces the committed predictions.
 
 ### S1 · Data ingestion, cleaning & leak-free temporal split
 
@@ -96,7 +96,7 @@ python -m src.data_pipeline
 | `reports/split_audit.json` | time-ordering, overlap, target-leak and duplicate checks + cut-off timestamps |
 | `data/sample_unseen.csv` | 2,000 label-free test-window rows with `transaction_id` (used by batch CLI, tests, benchmarks) |
 
-**Validation (9/9 checks passed, 3.1 s).** ✅ exit code 0; ✅ dataset SHA-256 verified; ✅ exact duplicates removed (284,807 -> 283,726); ✅ strict time ordering train < val < test; ✅ no row overlap between partitions; ✅ target not among model inputs; ✅ raw Time not used as a feature; ✅ every partition contains frauds; ✅ unseen sample: 2,000 rows, has ids, no label
+**Validation (9/9 checks passed, 2.5 s).** ✅ exit code 0; ✅ dataset SHA-256 verified; ✅ exact duplicates removed (284,807 -> 283,726); ✅ strict time ordering train < val < test; ✅ no row overlap between partitions; ✅ target not among model inputs; ✅ raw Time not used as a feature; ✅ every partition contains frauds; ✅ unseen sample: 2,000 rows, has ids, no label
 
 **Impact on the ML system.** Every later metric is an honest out-of-time estimate. The audit file is evidence that preprocessing, selection and testing never touched future data. The checksum makes results reproducible for anyone.
 
@@ -125,7 +125,7 @@ python -m src.train
 | `artifacts/drift_reference.json` | training-distribution histograms used by monitoring |
 | `reports/model_selection.csv, val_cost_curve.csv` | candidate leaderboard and cost-vs-threshold curve |
 
-**Validation (11/11 checks passed, 48.9 s).** ✅ exit code 0; ✅ 4 artifacts written; ✅ 8 candidates evaluated on VALIDATION; ✅ selected model is a LightGBM candidate; ✅ selected model beats logistic baseline on val PR-AUC; ✅ dummy baseline PR-AUC ~ prevalence (< 0.01); ✅ decision threshold in (0,1); ✅ model_version is content-addressed (stable across identical re-trains); ✅ metadata records data hash, cut-offs, env versions; ✅ retrained fraud_pipeline.joblib byte-identical to committed artifact (determinism); ✅ retrained fallback_logreg.joblib byte-identical to committed artifact (determinism)
+**Validation (11/11 checks passed, 49.4 s).** ✅ exit code 0; ✅ 4 artifacts written; ✅ 8 candidates evaluated on VALIDATION; ✅ selected model is a LightGBM candidate; ✅ selected model beats logistic baseline on val PR-AUC; ✅ dummy baseline PR-AUC ~ prevalence (< 0.01); ✅ decision threshold in (0,1); ✅ model_version is content-addressed (stable across identical re-trains); ✅ metadata records data hash, cut-offs, env versions; ✅ re-trained fraud_pipeline.joblib reproduces committed predictions (2,000 unseen rows); ✅ re-trained fallback_logreg.joblib reproduces committed predictions (2,000 unseen rows)
 
 **Impact on the ML system.** Produces the deployable model and documents its lineage. The ablation shows the 'textbook' full class weight *hurts* (val PR-AUC 0.74), so the weight was tuned rather than assumed. Cost-based τ turns scores into decisions the business can defend. The heuristic rule gives the service a scorer that needs no model file at all.
 
@@ -151,7 +151,7 @@ python -m src.anomaly
 | `reports/figures/*.png` | PR curves, cost curve, confusion matrix, feature importance, anomaly_pr.png |
 | `reports/anomaly_results.json` | Isolation Forest vs LightGBM vs blend, complementarity on missed frauds |
 
-**Validation (9/9 checks passed, 37.6 s).** ✅ exit code 0; ✅ test PR-AUC >= 0.70; ✅ PR-AUC 95% CI lower bound >> prevalence; ✅ model cost < baseline cost < no-model cost; ✅ precision at operating point >= 0.80; ✅ duplicate rows do not inflate the score; ✅ 4 evaluation figures written; ✅ heuristic rule baseline beats no-model cost; ✅ anomaly comparison ran (Isolation Forest, labels unused)
+**Validation (9/9 checks passed, 37.9 s).** ✅ exit code 0; ✅ test PR-AUC >= 0.70; ✅ PR-AUC 95% CI lower bound >> prevalence; ✅ model cost < baseline cost < no-model cost; ✅ precision at operating point >= 0.80; ✅ duplicate rows do not inflate the score; ✅ 4 evaluation figures written; ✅ heuristic rule baseline beats no-model cost; ✅ anomaly comparison ran (Isolation Forest, labels unused)
 
 **Impact on the ML system.** Evidence the system creates value: PR-AUC 0.793 (CI 0.705–0.874) vs 0.0013 prevalence; 54/74 frauds caught with 9 false alarms; expected cost €3,067 vs €8,838 with no model (−65 %); the heuristic rule alone reaches €4,599. Confidence intervals keep the claims honest. The label-free Isolation Forest reaches PR-AUC 0.066 (51× prevalence), but blending adds nothing once labels exist (chosen weight = 1.0). Its role is cold-start scoring and a novelty signal for monitoring.
 
@@ -175,7 +175,7 @@ python -m pytest -q
 | Console summary | e.g. `46 passed`; non-zero exit on any failure |
 | `.github/workflows/ci.yml` | the same tests run automatically on every GitHub push |
 
-**Validation (2/2 checks passed, 3.6 s).** ✅ pytest exit code 0; ✅ all tests passed
+**Validation (2/2 checks passed, 3.8 s).** ✅ pytest exit code 0; ✅ all tests passed
 
 **Impact on the ML system.** A regression is caught before deployment. CI on GitHub shows a reviewer, at a glance, that the repository works.
 
@@ -205,7 +205,7 @@ curl -X POST localhost:8000/predict -H 'content-type: application/json' -d @txn.
 | Errors | 422 INVALID_PAYLOAD (field details) · 503 MODEL_UNAVAILABLE · 500 INTERNAL_ERROR |
 | Endpoints | /predict, /predict/batch (≤1,000), /health (status, breaker state, budget), /metadata, /metrics (per-scorer counts, timeouts), /docs |
 
-**Validation (7/7 checks passed, 1.6 s).** ✅ GET /health -> 200 ok, breaker closed, 50 ms budget; ✅ POST /predict valid -> 200, probability in [0,1]; ✅ response echoes transaction_id + X-Request-ID header; ✅ missing field -> 422 INVALID_PAYLOAD; ✅ unknown field -> 422; ✅ POST /predict/batch 50 records -> 200, ids in order; ✅ GET /metrics counts requests and errors
+**Validation (7/7 checks passed, 1.4 s).** ✅ GET /health -> 200 ok, breaker closed, 50 ms budget; ✅ POST /predict valid -> 200, probability in [0,1]; ✅ response echoes transaction_id + X-Request-ID header; ✅ missing field -> 422 INVALID_PAYLOAD; ✅ unknown field -> 422; ✅ POST /predict/batch 50 records -> 200, ids in order; ✅ GET /metrics counts requests and errors
 
 **Impact on the ML system.** Turns the model into a working production component with a clear contract. Bad requests never reach the model, and a crashed *or slow* model degrades in steps (to a weaker model, then a rule) rather than causing an outage or a silent wrong answer.
 
@@ -232,7 +232,7 @@ python -m serving.predict_batch --input data/sample_unseen.csv --output reports/
 | Exit codes | 0 success · 1 input schema error · 3 no model available |
 | Log | rows scored, flagged count, records/sec |
 
-**Validation (6/6 checks passed, 1.2 s).** ✅ exit code 0; ✅ one output row per input row; ✅ record ids preserved in order; ✅ valid decisions only; ✅ throughput logged; ✅ missing required column -> exit code 1 (fail fast)
+**Validation (6/6 checks passed, 0.9 s).** ✅ exit code 0; ✅ one output row per input row; ✅ record ids preserved in order; ✅ valid decisions only; ✅ throughput logged; ✅ missing required column -> exit code 1 (fail fast)
 
 **Impact on the ML system.** One code path for online and batch means no training/serving skew. About 80,000 records/s on 2 vCPU, so the full 285k-row dataset scores in under 4 s.
 
@@ -258,7 +258,7 @@ python -m serving.benchmark -n 400     # quicker (Colab)
 | `reports/benchmark.json` | all percentiles, throughput, host info |
 | `reports/figures/latency_concurrency.png, fault_injection.png` | latency vs concurrency; slow-model fault injection |
 
-**Validation (9/9 checks passed, 200.0 s).** ✅ exit code 0; ✅ sequential /predict p99 < 50 ms (SLO); ✅ 0 % errors under 1/8/32 concurrent clients; ✅ batch scoring > 10,000 records/s; ✅ degraded (fallback) mode p99 < 50 ms; ✅ heuristic-only mode p99 < 50 ms; ✅ slow primary: latency budget caps p99 below 100 ms (vs >200 ms without); ✅ latency budget costs < 2 ms at p95 on a healthy model; ✅ slow primary: circuit breaker restores p50 < 10 ms
+**Validation (9/9 checks passed, 199.0 s).** ✅ exit code 0; ✅ sequential /predict p99 < 50 ms (SLO); ✅ 0 % errors under 1/8/32 concurrent clients; ✅ batch scoring > 10,000 records/s; ✅ degraded (fallback) mode p99 < 50 ms; ✅ heuristic-only mode p99 < 50 ms; ✅ slow primary: latency budget caps p99 below 100 ms (vs >200 ms without); ✅ latency budget costs < 2 ms at p95 on a healthy model; ✅ slow primary: circuit breaker restores p50 < 10 ms
 
 **Impact on the ML system.** Profiling found a 12 ms pandas bottleneck. Fixing it cut p50 latency 3× (16 → ~5 ms, p99 ~7.5 ms). It also shows one worker saturates at ~180–200 req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core). Fault injection proves the degradation logic: with the primary slowed by 200 ms, p99 is ≈210 ms without a budget, ≈60 ms with the 50 ms budget, and p50 returns to ≈3 ms once the breaker opens.
 
@@ -280,7 +280,7 @@ python -m serving.robustness
 |---|---|
 | `reports/robustness.csv` | case → HTTP status, outcome, probability, warnings |
 
-**Validation (7/7 checks passed, 1.9 s).** ✅ exit code 0; ✅ 16 edge cases return the expected HTTP status; ✅ all-null record routed to REVIEW (low confidence); ✅ outliers clipped and flagged, not rejected; ✅ degraded mode served by fallback; ✅ slow primary answered by fallback within budget; ✅ both models down -> heuristic rule still answers (200)
+**Validation (7/7 checks passed, 1.7 s).** ✅ exit code 0; ✅ 16 edge cases return the expected HTTP status; ✅ all-null record routed to REVIEW (low confidence); ✅ outliers clipped and flagged, not rejected; ✅ degraded mode served by fallback; ✅ slow primary answered by fallback within budget; ✅ both models down -> heuristic rule still answers (200)
 
 **Impact on the ML system.** Proves graceful handling and found a real gap: an all-null record was auto-approved. It is now routed to REVIEW (more than 5 imputed inputs means low confidence). Outliers are clipped and flagged instead of crashing the model.
 
@@ -310,7 +310,7 @@ python -m monitoring.drift --input today.csv --reference ref.json --scores-col f
 | `reports/figures/drift_psi.png` | PSI chart |
 | Exit code | 0 = no alert, 2 = ALERT |
 
-**Validation (8/8 checks passed, 10.0 s).** ✅ exit code 0; ✅ clean test window: 0 ALERT vs rolling reference; ✅ training reference exposes real day-over-day shift; ✅ Amount x1.5 detected (WARN); ✅ V14 +1 sd detected (ALERT); ✅ 20 % null outage detected (null-rate ALERT); ✅ drift CLI exit 0 on same-distribution window; ✅ drift CLI exit 2 (page) on shifted window
+**Validation (8/8 checks passed, 9.3 s).** ✅ exit code 0; ✅ clean test window: 0 ALERT vs rolling reference; ✅ training reference exposes real day-over-day shift; ✅ Amount x1.5 detected (WARN); ✅ V14 +1 sd detected (ALERT); ✅ 20 % null outage detected (null-rate ALERT); ✅ drift CLI exit 0 on same-distribution window; ✅ drift CLI exit 2 (page) on shifted window
 
 **Impact on the ML system.** Showed that monitoring against the training data alone would raise 7 false alerts from harmless day-over-day shift. The rolling reference raises 0 false alerts and still catches every injected fault. A 20 % null outage drops PR-AUC from 0.79 to 0.65 while the API keeps returning HTTP 200, which is exactly the failure monitoring exists for.
 
@@ -318,7 +318,7 @@ python -m monitoring.drift --input today.csv --reference ref.json --scores-col f
 
 **Why this step.** A reviewer, or a future you, needs one command that proves the whole system works on a fresh machine.
 
-**How it runs.** `scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 83 checks on their outputs. Examples: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones, PR-AUC ≥ 0.70, cost ordering, API status codes, batch ids preserved, p99 < 50 ms, drift alerts fire where expected.
+**How it runs.** `scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 83 checks on their outputs, always in the standard configuration (ops overrides such as `LATENCY_BUDGET_MS` are stripped). Examples: checksum verified, leakage audit passes, the re-trained model reproduces the committed model's predictions (byte-identical on the same hardware), PR-AUC ≥ 0.70, cost ordering, API status codes, batch ids preserved, p99 < 50 ms, drift alerts fire where expected.
 
 ```bash
 python -m scripts.validate_system            # full (~3–8 min)
@@ -339,7 +339,7 @@ python -m scripts.validate_system --only S4 S5
 
 **Validation.** 10/10 steps, 83/83 checks passed (Python 3.13.18).
 
-**Impact on the ML system.** Turns 'it should work' into evidence: 10/10 steps and 83/83 checks pass on Python 3.12 and 3.13. The model is byte-identical after retraining, so the results are fully reproducible.
+**Impact on the ML system.** Turns 'it should work' into evidence: 10/10 steps and 83/83 checks pass on Python 3.12 and 3.13. Retraining reproduces the committed model (byte-identical on the same hardware, same predictions elsewhere), so the results are reproducible.
 
 
 ### Optional · Docker
@@ -421,6 +421,7 @@ on a standard runtime is about 6–10 minutes (the dataset download is ~15 s; tr
 | `ModuleNotFoundError: src` | command run from the wrong folder | `cd` into the repo root; always use `python -m …` |
 | `Address already in use` when starting the API | port 8000 busy | `uvicorn serving.app:app --port 8001` |
 | `/health` returns `degraded` | primary artifact missing or contract mismatch, or `FORCE_FALLBACK` / `FORCE_HEURISTIC` set | re-run S2 (`python -m src.train`) or unset the variable |
+| Validation S5 fails on the "50 ms budget" check after you set `os.environ["LATENCY_BUDGET_MS"]` in a notebook | (older versions) the override leaked into the checks | current version strips overrides automatically; pull the latest code and use **Runtime → Restart session and run all** |
 | `/health` shows `circuit_breaker: open` | the primary failed or exceeded the latency budget 5 times in a row | check the logs (`degraded:primary_timeout` / `primary_error`); it retries automatically after 30 s. Under heavy load, add workers or raise `LATENCY_BUDGET_MS` |
 | pip build errors on Python 3.10 or older | pinned versions need Python ≥ 3.11 | use Python 3.11–3.13 (or Colab) |
 | Benchmark latencies higher than in the report | shared/slow CPU (e.g. Colab) | expected; compare relative numbers, and the p99 < 50 ms check still applies |

@@ -51,9 +51,14 @@ def free_port() -> int:
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
+OVERRIDES = ("LATENCY_BUDGET_MS", "FORCE_FALLBACK", "FORCE_HEURISTIC", "BREAKER_FAILURES", "BREAKER_COOLDOWN_S")
+
+
 def start_server(env_extra: dict | None = None) -> tuple[subprocess.Popen, str]:
     port = free_port()
-    env = {**os.environ, **(env_extra or {})}
+    # benchmark the standard configuration unless an experiment overrides it explicitly
+    env = {k: v for k, v in os.environ.items() if k not in OVERRIDES}
+    env.update(env_extra or {})
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "serving.app:app", "--port", str(port),
                              "--workers", "1", "--log-level", "warning", "--no-access-log"],
                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -119,6 +124,8 @@ def main(argv=None) -> int:
     ap.add_argument("-n", type=int, default=2000, help="requests per HTTP experiment")
     ap.add_argument("--skip-fallback", action="store_true")
     args = ap.parse_args(argv)
+    for k in OVERRIDES:                       # in-process experiments use the standard config too
+        os.environ.pop(k, None)
 
     sample = pd.read_csv(SAMPLE)
     records = sample[["transaction_id", *RAW_INPUT_FEATURES]].to_dict(orient="records")

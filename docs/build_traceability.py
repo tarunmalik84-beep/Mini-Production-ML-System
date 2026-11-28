@@ -40,7 +40,7 @@ rows = {
         ("Appropriate model; imbalance via class weight / threshold, not oversampling", "§3.2 ablation, §3.3", "`src/train.py`", "S2"),
         ("Justified metrics (PR-AUC, F1-macro, cost)", "§1 (why not accuracy), §3.3 table",
          "`src/evaluate.py`", f"PR-AUC {D['pr_auc']:.3f}, F1-macro {D['f1_macro']:.3f}, cost €{D['cost_eur']:,.0f}"),
-        ("Artifact serialization", "§4 decoupled artifacts", "`artifacts/*.joblib`, `model_metadata.json`", "S2 byte-identical re-train"),
+        ("Artifact serialization", "§4 decoupled artifacts", "`artifacts/*.joblib`, `model_metadata.json`", "S2 re-train reproduces committed predictions"),
     ],
     "Phase 3 · Production architecture & inference": [
         ("Online path: /health + /predict + schema validation", "§4 endpoint table", "`serving/app.py`, `serving/schemas.py`", f"S5 {chk['S5']}"),
@@ -80,7 +80,7 @@ for section, items in rows.items():
     L += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in items]
     L.append("")
 L += ["## Extras do not change the final output", "",
-      "Verified by comparing the commit before the extras (`caa9634`) with the current code on identical inputs:", "",
+      "Verified by comparing the commit before the extras (`d48939c`) with the current code on identical inputs:", "",
       "| What was compared | Result |", "|---|---|",
       "| `fraud_pipeline.joblib`, `fallback_logreg.joblib` | byte-identical (same SHA-256) |",
       "| All test metrics of the deployed model, baseline and dummy | identical (PR-AUC, F1, cost, TP/FP/FN, thresholds) |",

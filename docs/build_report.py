@@ -403,13 +403,13 @@ The breaker opens after 5 consecutive failures or timeouts, stays open for 30 s 
 <h2>6. Reproducibility &amp; repository</h2>
 <p>Repository: <a href="{REPO_URL}"><b>{REPO_URL}</b></a>. Direct dependencies are pinned in <code>requirements.txt</code>, and the full transitive environment is
 locked in <code>requirements.lock</code>. Trained artifacts and a 2,000-row label-free sample are committed, so the tests, API and batch CLI work straight after cloning.
-A clean-clone run in a fresh virtual environment reproduced <b>byte-identical model artifacts and identical test metrics</b> (fixed seeds, deterministic split).</p>
+A clean-clone run in a fresh virtual environment on the same machine reproduced <b>byte-identical model artifacts and identical test metrics</b> (fixed seeds, deterministic split).</p>
 <p style="text-align:left"><b>Run:</b> <code>pip install -r requirements.txt</code> → <code>python -m src.data_pipeline</code> → <code>python -m src.train</code> →
 <code>python -m src.evaluate</code> → <code>python -m pytest -q</code> (46 tests) → <code>uvicorn serving.app:app</code> /
 <code>python -m serving.predict_batch …</code> → <code>python -m serving.benchmark</code> · <code>serving.robustness</code> · <code>monitoring.simulate_drift</code>.
 The README has <code>curl</code> and batch examples for each.</p>
 <div class="box"><b>Validated end to end.</b> <code>python -m scripts.validate_system</code> runs all ten steps (S0–S9) as fresh subprocesses, exactly as a user would,
-and asserts {val['checks_total']} checks on their outputs, for example: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones,
+and asserts {val['checks_total']} checks on their outputs, for example: checksum verified, leakage audit passes, re-training reproduces the committed model,
 PR-AUC ≥ 0.70, API status codes, batch ids preserved, p99 &lt; 50 ms, drift alerts fire where expected. Result: <b>{val['steps_passed']}/{val['steps_total']} steps and
 {val['checks_passed']}/{val['checks_total']} checks passed</b> on Python 3.13 and on Python 3.12 (the Google Colab runtime). The log is in <code>reports/VALIDATION_REPORT.md</code>, and Appendix A summarises each step.
 <b>Documentation:</b> <code>docs/EXECUTION_GUIDE.md</code> explains every step (why, how, input parameters, outputs, impact) and how to run it locally, on GitHub (push, CI, tagging)

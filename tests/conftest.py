@@ -10,6 +10,13 @@ sys.path.insert(0, str(ROOT))
 from src.config import PCA_FEATURES  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _standard_serving_config(monkeypatch):
+    """Tests define their own config; ignore ops overrides left in the shell/notebook."""
+    for k in ("LATENCY_BUDGET_MS", "FORCE_FALLBACK", "FORCE_HEURISTIC", "BREAKER_FAILURES", "BREAKER_COOLDOWN_S"):
+        monkeypatch.delenv(k, raising=False)
+
+
 @pytest.fixture(scope="session")
 def sample_df() -> pd.DataFrame:
     return pd.read_csv(ROOT / "data" / "sample_unseen.csv")

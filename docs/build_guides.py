@@ -167,6 +167,7 @@ on a standard runtime is about 6–10 minutes (the dataset download is ~15 s; tr
 | `ModuleNotFoundError: src` | command run from the wrong folder | `cd` into the repo root; always use `python -m …` |
 | `Address already in use` when starting the API | port 8000 busy | `uvicorn serving.app:app --port 8001` |
 | `/health` returns `degraded` | primary artifact missing or contract mismatch, or `FORCE_FALLBACK` / `FORCE_HEURISTIC` set | re-run S2 (`python -m src.train`) or unset the variable |
+| Validation S5 fails on the "50 ms budget" check after you set `os.environ["LATENCY_BUDGET_MS"]` in a notebook | (older versions) the override leaked into the checks | current version strips overrides automatically; pull the latest code and use **Runtime → Restart session and run all** |
 | `/health` shows `circuit_breaker: open` | the primary failed or exceeded the latency budget 5 times in a row | check the logs (`degraded:primary_timeout` / `primary_error`); it retries automatically after 30 s. Under heavy load, add workers or raise `LATENCY_BUDGET_MS` |
 | pip build errors on Python 3.10 or older | pinned versions need Python ≥ 3.11 | use Python 3.11–3.13 (or Colab) |
 | Benchmark latencies higher than in the report | shared/slow CPU (e.g. Colab) | expected; compare relative numbers, and the p99 < 50 ms check still applies |
@@ -201,6 +202,8 @@ REPO_DIR = os.environ.get("MLME_REPO_DIR", "/content/{REPO_NAME}" if IN_COLAB el
 if not os.path.isdir(REPO_DIR):
     subprocess.run(["git", "clone", "-q", REPO_URL, REPO_DIR], check=True)
 os.chdir(REPO_DIR)
+for k in ("LATENCY_BUDGET_MS", "FORCE_FALLBACK", "FORCE_HEURISTIC", "BREAKER_FAILURES", "BREAKER_COOLDOWN_S"):
+    os.environ.pop(k, None)   # start from the standard serving config (no leftover overrides)
 print("Python", sys.version.split()[0], "| Colab:", IN_COLAB, "| repo:", os.getcwd())
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"], check=True)
 print("pinned requirements installed")""")
