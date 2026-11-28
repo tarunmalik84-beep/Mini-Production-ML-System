@@ -1,5 +1,14 @@
 """Single source of truth for the per-step documentation.
-Used to generate docs/EXECUTION_GUIDE.md and the Colab notebook, so both say the same thing."""
+Used to generate docs/EXECUTION_GUIDE.md and the Colab notebook, so both say the same thing.
+Measured numbers are read from reports/ so the text always matches the latest run."""
+import json as _json
+from pathlib import Path as _Path
+
+_R = _Path(__file__).resolve().parents[1] / "reports"
+_bm = _json.loads((_R / "benchmark.json").read_text())
+_B, _G = _bm["B_http_sequential"], _bm["G_fault_injection"]
+_F = _bm["F_batch_throughput"][-1]["records_per_sec"]
+_C = [r["throughput_rps"] for r in _bm["C_http_concurrency"]]
 
 STEPS = [
     {
@@ -126,7 +135,8 @@ STEPS = [
                    ("--chunk-size", "rows per vectorised call (default 50,000)")],
         "outputs": [("Scored CSV", "record_id, fraud_probability, is_fraud, decision, scorer, warnings"),
                     ("Exit codes", "0 success · 1 input schema error · 3 no model available"), ("Log", "rows scored, flagged count, records/sec")],
-        "impact": "One code path for online and batch means no training/serving skew. About 80,000 records/s on 2 vCPU, so the full 285k-row dataset scores in under 4 s.",
+        "impact": "One code path for online and batch means no training/serving skew. "
+                  f"About {_F / 1000:.0f},000 records/s on 2 vCPU, so the full 285k-row dataset scores in about {283726 / _F:.0f} s.",
     },
     {
         "id": "S7", "title": "Latency & throughput benchmark",
@@ -141,9 +151,11 @@ STEPS = [
                    ("--skip-fallback", "skip experiment E")],
         "outputs": [("reports/benchmark.json", "all percentiles, throughput, host info"),
                     ("reports/figures/latency_concurrency.png, fault_injection.png", "latency vs concurrency; slow-model fault injection")],
-        "impact": "Profiling found a 12 ms pandas bottleneck. Fixing it cut p50 latency 3× (16 → ~5 ms, p99 ~7.5 ms). It also shows one worker saturates "
-                  "at ~180–200 req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core). Fault injection proves the degradation logic: "
-                  "with the primary slowed by 200 ms, p99 is ≈210 ms without a budget, ≈60 ms with the 50 ms budget, and p50 returns to ≈3 ms once the breaker opens.",
+        "impact": "Profiling found a 12 ms pandas bottleneck. "
+                  f"Fixing it cut p50 latency about {16.15 / _B['p50_ms']:.0f}× (16 → {_B['p50_ms']:.1f} ms, p99 {_B['p99_ms']:.1f} ms). It also shows one worker saturates "
+                  f"at ~{min(_C):.0f}–{max(_C):.0f} req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core). Fault injection proves the degradation logic: "
+                  f"with the primary slowed by 200 ms, p99 is {_G['no_budget']['p99_ms']:.0f} ms without a budget, {_G['budget_50ms_no_breaker']['p99_ms']:.0f} ms with the 50 ms budget, "
+                  f"and p50 returns to {_G['budget_50ms_breaker_5']['p50_ms']:.1f} ms once the breaker opens.",
     },
     {
         "id": "S8", "title": "Robustness & edge-case matrix",

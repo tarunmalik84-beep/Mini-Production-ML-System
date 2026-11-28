@@ -136,7 +136,7 @@ APP_ROWS = [
     ("S5", "REST API", "Real-time decisions with validation and fallback", "<code>uvicorn serving.app:app</code>",
      "TransactionIn JSON, LATENCY_BUDGET_MS, BREAKER_*, FORCE_* → PredictionOut / 422 / 503", "Production interface; 4-tier degradation"),
     ("S6", "Batch CLI", "High-throughput file scoring through the same code path", "<code>python -m serving.predict_batch</code>",
-     "--input, --output, --id-col, --chunk-size → scored CSV, exit codes", "No train/serve skew; ~80k rec/s"),
+     "--input, --output, --id-col, --chunk-size → scored CSV, exit codes", f"No train/serve skew; ~{Fb[-1]['records_per_sec'] / 1000:.0f}k rec/s"),
     ("S7", "Benchmark", "Measured latency and capacity", "<code>python -m serving.benchmark</code>",
      "-n, --url → benchmark.json, latency + fault-injection charts", f"Found a 12 ms bottleneck; slow-model p99 {GF['no_budget']['p99_ms']:.0f} → {GF['budget_50ms_no_breaker']['p99_ms']:.0f} ms"),
     ("S8", "Robustness", "Predictable behaviour on bad input", "<code>python -m serving.robustness</code>",
@@ -335,7 +335,7 @@ logs records/s. Code is split by responsibility (<code>src/</code> training, <co
 drawn from unseen test-window rows. Host: {bm['host']['cpus']} vCPU Linux container, CPython {bm['host']['python']}.</p>
 {tbl_bench}
 <div class="row" style="align-items:center"><div style="flex:1.1">{tbl_batch}
-<p style="font-size:8.3pt">Batch throughput rises with chunk size as fixed per-call overhead amortises, then plateaus at ≈80k rec/s (single process, 2 threads).</p></div>
+<p style="font-size:8.3pt">Batch throughput rises with chunk size as fixed per-call overhead amortises, then plateaus at ≈{max(r['records_per_sec'] for r in Fb) / 1000:.0f}k rec/s (single process, 2 threads).</p></div>
 <div style="flex:0.9">{fig("latency_concurrency.png", "Fig. 6 – /predict latency percentiles under concurrent load.")}</div></div>
 <div class="box"><b>Profiling-driven optimisation.</b> The first build measured {PRE['B_p50']:.1f} / {PRE['B_p99']:.1f} ms (p50/p99) per request. Timing each stage showed the
 LightGBM call took only ~0.4 ms, while <b>~12 ms</b> went on per-column pandas operations in the feature builder. Rewriting it as one vectorised NumPy pass,
@@ -343,7 +343,7 @@ plus <code>n_jobs=1</code> for online scoring (no thread over-subscription), cut
 single-worker throughput from {PRE['C32_rps']:.0f} to {C[32]['throughput_rps']:.0f} req/s. Test metrics were identical before and after.</div>
 <p><b>Reading the numbers.</b> One worker saturates at ≈{C[1]['throughput_rps']:.0f} req/s because scoring is CPU-bound under the GIL. Beyond that, extra clients only
 queue: Little's law predicts 32 / {C[32]['throughput_rps']:.0f} req/s ≈ {1000 * 32 / C[32]['throughput_rps']:.0f} ms, which matches the measured p50 of {ms(C[32]['p50_ms'])} ms. There were
-<b>0 errors</b> at every load level. Capacity therefore scales with uvicorn workers or replicas (≈200 req/s per core), and the p99 target should be
+<b>0 errors</b> at every load level. Capacity therefore scales with uvicorn workers or replicas (≈{max(r['throughput_rps'] for r in C.values()):.0f} req/s per core), and the p99 target should be
 enforced with autoscaling on queue depth. For non-interactive callers, micro-batching (1,000 records per call) scores ≈{Dbat[1000]['records_per_sec'] / C[1]['throughput_rps']:.0f}× more records per second per worker.</p>
 
 <h3>5.2 Robustness &amp; edge cases</h3>
@@ -395,7 +395,7 @@ The breaker opens after 5 consecutive failures or timeouts, stays open for 30 s 
     ["Every tier fails", "503 MODEL_UNAVAILABLE; the payment switch applies its static policy", "tested"],
     ["Bad model release", "<code>FORCE_FALLBACK=1</code> / <code>FORCE_HEURISTIC=1</code> kill-switches, then roll back the artifact", "tested"],
     ["Malformed / incomplete payload", "422 with field details; more than 5 imputed inputs → REVIEW", "18-case matrix (§5.2)"],
-    ["Overload (beyond ~200 req/s per worker)", "Budget sheds a few requests to the fallback; scale workers on queue depth", f"{100 * C[32]['degraded_share']:.1f} % degraded at 32 clients, 0 errors"]], "small")}
+    [f"Overload (beyond ~{max(r['throughput_rps'] for r in C.values()):.0f} req/s per worker)", "Budget sheds a few requests to the fallback; scale workers on queue depth", f"{100 * C[32]['degraded_share']:.1f} % degraded at 32 clients, 0 errors"]], "small")}
 </div><div style="flex:0.55">{fig("fault_injection.png", "Fig. 8 – Primary slowed by +200 ms: the latency budget caps p99, and the breaker restores normal latency.")}</div></div>
 <p style="font-size:8.4pt">Trade-off (interleaved HTTP A/B, budget off vs on): the thread hand-off costs {HO['budget_50ms']['p50_ms'] - HO['no_budget']['p50_ms']:+.1f} ms at p50 and
 {HO['budget_50ms']['p95_ms'] - HO['no_budget']['p95_ms']:+.1f} ms at p95. Under overload the budget also trips on queued requests; the fallback still scores, so this doubles as a capacity alarm.</p>

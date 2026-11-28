@@ -12,10 +12,10 @@ CLI, empirical latency/throughput profiling, and PSI/KS drift monitoring.
 | **PR-AUC** | **0.793** (95% CI 0.705–0.874) vs 0.748 logistic baseline, 0.0013 dummy |
 | Precision / recall @ cost-optimal threshold 0.64 | 0.857 / 0.730 (54 of 74 frauds caught, 9 false alarms) |
 | Expected cost | **€3,067** vs €3,436 baseline vs €8,838 with no model |
-| API latency, 1 client (p50 / p95 / p99) | **5.7 / 7.4 / 8.3 ms** |
+| API latency, 1 client (p50 / p95 / p99) | **4.7 / 6.6 / 7.6 ms** |
 | End-to-end validation | **10/10 steps, 83/83 checks pass** ([report](reports/VALIDATION_REPORT.md)) |
-| Batch throughput | ~75,000 records/s |
-| Slow-model fault (+200 ms) | p99 208 ms → **57 ms** with 50 ms budget; p50 3.1 ms once the circuit breaker opens |
+| Batch throughput | ~73,000 records/s |
+| Slow-model fault (+200 ms) | p99 210 ms → **56 ms** with 50 ms budget; p50 2.9 ms once the circuit breaker opens |
 
 ![architecture](docs/architecture.png)
 

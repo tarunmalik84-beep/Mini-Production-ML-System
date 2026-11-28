@@ -234,7 +234,7 @@ python -m serving.predict_batch --input data/sample_unseen.csv --output reports/
 
 **Validation (6/6 checks passed, 0.9 s).** ✅ exit code 0; ✅ one output row per input row; ✅ record ids preserved in order; ✅ valid decisions only; ✅ throughput logged; ✅ missing required column -> exit code 1 (fail fast)
 
-**Impact on the ML system.** One code path for online and batch means no training/serving skew. About 80,000 records/s on 2 vCPU, so the full 285k-row dataset scores in under 4 s.
+**Impact on the ML system.** One code path for online and batch means no training/serving skew. About 73,000 records/s on 2 vCPU, so the full 285k-row dataset scores in about 4 s.
 
 ### S7 · Latency & throughput benchmark
 
@@ -260,7 +260,7 @@ python -m serving.benchmark -n 400     # quicker (Colab)
 
 **Validation (9/9 checks passed, 199.0 s).** ✅ exit code 0; ✅ sequential /predict p99 < 50 ms (SLO); ✅ 0 % errors under 1/8/32 concurrent clients; ✅ batch scoring > 10,000 records/s; ✅ degraded (fallback) mode p99 < 50 ms; ✅ heuristic-only mode p99 < 50 ms; ✅ slow primary: latency budget caps p99 below 100 ms (vs >200 ms without); ✅ latency budget costs < 2 ms at p95 on a healthy model; ✅ slow primary: circuit breaker restores p50 < 10 ms
 
-**Impact on the ML system.** Profiling found a 12 ms pandas bottleneck. Fixing it cut p50 latency 3× (16 → ~5 ms, p99 ~7.5 ms). It also shows one worker saturates at ~180–200 req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core). Fault injection proves the degradation logic: with the primary slowed by 200 ms, p99 is ≈210 ms without a budget, ≈60 ms with the 50 ms budget, and p50 returns to ≈3 ms once the breaker opens.
+**Impact on the ML system.** Profiling found a 12 ms pandas bottleneck. Fixing it cut p50 latency about 3× (16 → 4.7 ms, p99 7.6 ms). It also shows one worker saturates at ~162–171 req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core). Fault injection proves the degradation logic: with the primary slowed by 200 ms, p99 is 210 ms without a budget, 56 ms with the 50 ms budget, and p50 returns to 2.9 ms once the breaker opens.
 
 ### S8 · Robustness & edge-case matrix
 
