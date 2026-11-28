@@ -130,6 +130,9 @@ def s2_train(_):
 
 def s3_evaluate(_):
     rc, out, dt = run([PY, "-m", "src.evaluate"])
+    rc2, out2, dt2 = run([PY, "-m", "src.anomaly"])
+    an = json.loads((REPORTS / "anomaly_results.json").read_text())
+    out, dt = out + out2, dt + dt2
     m = json.loads((REPORTS / "test_metrics.json").read_text())
     d, lr = m["models"]["LightGBM sqrt-weighted (deployed)"], m["models"]["LogReg balanced (baseline)"]
     prior = m["test_frauds"] / m["test_rows"]
@@ -147,6 +150,11 @@ def s3_evaluate(_):
               abs(m["duplicate_sensitivity"]["pr_auc_novel_only"] - d["pr_auc"]) < 0.01,
               m["duplicate_sensitivity"]),
         check("4 evaluation figures written", all((REPORTS / "figures" / f).exists() for f in figs), figs),
+        check("heuristic rule baseline beats no-model cost",
+              m["models"]["Heuristic rule (V14 cut)"]["cost_eur"] < m["no_model_cost_eur"],
+              f"€{m['models']['Heuristic rule (V14 cut)']['cost_eur']:,.0f}"),
+        check("anomaly comparison ran (Isolation Forest, labels unused)", rc2 == 0 and an["iforest"]["test_pr_auc"] > prior,
+              f"IForest PR-AUC {an['iforest']['test_pr_auc']:.3f} vs LightGBM {an['lightgbm']['test_pr_auc']:.3f}"),
     ]
 
 
@@ -178,7 +186,9 @@ def s5_api(_):
         payload = {k: (v if k == "transaction_id" else float(v)) for k, v in row.items()}
         with httpx.Client(base_url=url, timeout=10) as c:
             h = c.get("/health"); log.append(f"GET /health -> {h.status_code} {h.text}")
-            checks.append(check("GET /health -> 200 ok", h.status_code == 200 and h.json()["status"] == "ok", h.json()))
+            checks.append(check("GET /health -> 200 ok, breaker closed, 50 ms budget",
+                                h.status_code == 200 and h.json()["status"] == "ok"
+                                and h.json()["circuit_breaker"] == "closed" and h.json()["latency_budget_ms"] == 50, h.json()))
             r = c.post("/predict", json=payload); b = r.json(); log.append(f"POST /predict -> {r.status_code} {r.text}")
             checks.append(check("POST /predict valid -> 200, probability in [0,1]",
                                 r.status_code == 200 and 0 <= b["fraud_probability"] <= 1,
@@ -245,6 +255,14 @@ def s7_benchmark(args):
               f"{b['F_batch_throughput'][-1]['records_per_sec']:,.0f} rec/s"),
         check("degraded (fallback) mode p99 < 50 ms", b["E_http_fallback_sequential"]["p99_ms"] < 50,
               f"{b['E_http_fallback_sequential']['p99_ms']:.1f} ms"),
+        check("heuristic-only mode p99 < 50 ms", b["E2_http_heuristic_sequential"]["p99_ms"] < 50,
+              f"{b['E2_http_heuristic_sequential']['p99_ms']:.1f} ms"),
+        check("slow primary: latency budget caps p99 below 100 ms (vs >200 ms without)",
+              b["G_fault_injection"]["budget_50ms_no_breaker"]["p99_ms"] < 100 < b["G_fault_injection"]["no_budget"]["p99_ms"],
+              f"{b['G_fault_injection']['no_budget']['p99_ms']:.0f} -> {b['G_fault_injection']['budget_50ms_no_breaker']['p99_ms']:.0f} ms"),
+        check("slow primary: circuit breaker restores p50 < 10 ms",
+              b["G_fault_injection"]["budget_50ms_breaker_5"]["p50_ms"] < 10,
+              f"p50 {b['G_fault_injection']['budget_50ms_breaker_5']['p50_ms']:.1f} ms"),
     ]
 
 
@@ -253,7 +271,8 @@ EXPECTED_ROBUSTNESS = {
     "Extreme outlier V10=999": "200", "Huge amount 900,000": "200", "Missing required Amount": "422",
     "Negative Amount": "422", "Non-numeric V1='abc'": "422", "Unknown extra field": "422",
     "Out-of-range V2=1e6": "422", "Empty JSON object": "422", "Malformed JSON body": "422",
-    "Primary model disabled (degraded)": "200", "No model available": "503",
+    "Primary model disabled (degraded)": "200", "Primary slowed +200 ms (latency budget)": "200",
+    "Both models down (heuristic rule)": "200", "All scorers down": "503",
 }
 
 
@@ -268,6 +287,11 @@ def s8_robustness(_):
         check("outliers clipped and flagged, not rejected",
               "clipped_outlier" in rows["Extreme outlier V10=999"]["warnings"]),
         check("degraded mode served by fallback", "fallback" in rows["Primary model disabled (degraded)"]["warnings"]),
+        check("slow primary answered by fallback within budget",
+              "scorer=fallback" in rows["Primary slowed +200 ms (latency budget)"]["warnings"],
+              rows["Primary slowed +200 ms (latency budget)"]["warnings"]),
+        check("both models down -> heuristic rule still answers (200)",
+              "scorer=heuristic" in rows["Both models down (heuristic rule)"]["warnings"]),
     ]
 
 
@@ -303,7 +327,7 @@ STEPS = [
     ("S0", "Environment & dependency check", "pip install -r requirements.txt", s0_environment),
     ("S1", "Data ingestion, cleaning & leak-free split", "python -m src.data_pipeline", s1_data),
     ("S2", "Training, model selection & artifact export", "python -m src.train", s2_train),
-    ("S3", "Held-out test evaluation", "python -m src.evaluate", s3_evaluate),
+    ("S3", "Held-out test evaluation + anomaly comparison", "python -m src.evaluate && python -m src.anomaly", s3_evaluate),
     ("S4", "Unit & integration tests", "python -m pytest -q", s4_tests),
     ("S5", "Online serving (FastAPI) smoke test", "uvicorn serving.app:app --port 8000", s5_api),
     ("S6", "Batch scoring CLI", "python -m serving.predict_batch --input ... --output ... --id-col transaction_id", s6_batch),

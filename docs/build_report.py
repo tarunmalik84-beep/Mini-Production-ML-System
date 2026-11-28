@@ -35,6 +35,11 @@ A, B = bm["A_in_process_single"], bm["B_http_sequential"]
 C = {r["concurrency"]: r for r in bm["C_http_concurrency"]}
 Dbat = {r["batch_size"]: r for r in bm["D_http_batch"]}
 E = bm["E_http_fallback_sequential"]
+E2 = bm["E2_http_heuristic_sequential"]
+GF = bm["G_fault_injection"]
+an = json.loads((R / "anomaly_results.json").read_text())
+HR = tm["models"]["Heuristic rule (V14 cut)"]
+rule = meta["heuristic_rule"]
 Fb = bm["F_batch_throughput"]
 # measured before the NumPy rewrite of FraudFeatureBuilder (same host, same script)
 PRE = {"A_p50": 16.79, "A_p99": 25.52, "B_p50": 16.15, "B_p95": 19.99, "B_p99": 25.50, "C8_rps": 51.7, "C32_rps": 48.9}
@@ -74,7 +79,7 @@ def mrow(n, m, ci=True):
 
 
 tbl_test = h(["Model", "PR-AUC [95% CI]", "ROC-AUC", "Recall @P≥0.8", "τ", "Prec.", "Recall", "F1", "F1-macro", "TP/FP/FN", "Cost"],
-             [mrow("Dummy (prior)", G), mrow("LogReg balanced", L), mrow("<b>LightGBM (deployed)</b>", D),
+             [mrow("Dummy (prior)", G), mrow(f"Heuristic rule V14 ≤ {rule['cut']:.2f}", HR, False), mrow("LogReg balanced", L), mrow("<b>LightGBM (deployed)</b>", D),
               mrow("LightGBM @ τ=0.5 (ref.)", G05, False),
               ["No model (approve all)", "–", "–", "–", "–", "–", "0", "–", "–", f"0/0/{tm['test_frauds']}", eur(nomodel)]], "num small")
 
@@ -82,20 +87,25 @@ tbl_bench = h(["Experiment (2 vCPU container, 1 uvicorn worker)", "n", "p50 ms",
     ["A · in-process model call, 1 record (no HTTP)", A["n"], ms(A["p50_ms"]), ms(A["p95_ms"]), ms(A["p99_ms"]), "–"],
     ["B · <b>HTTP /predict, sequential, keep-alive</b>", B["n"], f"<b>{ms(B['p50_ms'])}</b>", f"<b>{ms(B['p95_ms'])}</b>", f"<b>{ms(B['p99_ms'])}</b>", f"{1000 / B['mean_ms']:.0f} req/s"],
     *[[f"C · HTTP /predict, {k} concurrent clients", C[k]["n"], ms(C[k]["p50_ms"]), ms(C[k]["p95_ms"]), ms(C[k]["p99_ms"]),
-       f"{C[k]['throughput_rps']:.0f} req/s · {100 * C[k]['error_rate']:.0f}% err"] for k in (1, 8, 32)],
+       f"{C[k]['throughput_rps']:.0f} req/s · {100 * C[k]['error_rate']:.0f}% err · {100 * C[k]['degraded_share']:.1f}% degraded"] for k in (1, 8, 32)],
     *[[f"D · HTTP /predict/batch, {k:,} records per call", Dbat[k]["n"], ms(Dbat[k]["p50_ms"]), ms(Dbat[k]["p95_ms"]), ms(Dbat[k]["p99_ms"]),
        f"{Dbat[k]['records_per_sec']:,.0f} rec/s"] for k in (100, 1000)],
-    ["E · HTTP /predict in degraded mode (fallback LR)", E["n"], ms(E["p50_ms"]), ms(E["p95_ms"]), ms(E["p99_ms"]), "–"],
+    ["E · HTTP /predict, fallback mode (LR)", E["n"], ms(E["p50_ms"]), ms(E["p95_ms"]), ms(E["p99_ms"]), "–"],
+    ["E2 · HTTP /predict, heuristic-only mode", E2["n"], ms(E2["p50_ms"]), ms(E2["p95_ms"]), ms(E2["p99_ms"]), "–"],
 ], "num small brk")
 tbl_batch = h(["Batch CLI scoring path", *[f"{r['records']:,} rows" for r in Fb]],
               [["Records / second", *[f"{r['records_per_sec']:,.0f}" for r in Fb]],
                ["Wall time (s)", *[f"{r['seconds_median']:.2f}" for r in Fb]]], "num small")
 
-rob_rows = []
+rob_rows, rejected = [], []
 for r in rob.itertuples():
     w = str(r.warnings) if isinstance(r.warnings, str) else ""
     if len(w) > 46: w = w[:20] + "…" + w[-24:]
+    if r.status == 422:
+        rejected.append(r.case)
+        continue
     rob_rows.append([r.case, r.status, r.outcome, w or "–"])
+rob_rows.insert(6, [f"{len(rejected)} malformed inputs: " + "; ".join(rejected), 422, "INVALID_PAYLOAD", "field-level details; never reach the model"])
 tbl_rob = h(["Edge case sent to POST /predict", "HTTP", "Outcome", "Warnings / note"], rob_rows, "small brk")
 
 sc_name = {"test_window": "Test window, unmodified", "amount_inflation_x1.5": "Amount × 1.5 (pricing / FX change)",
@@ -118,18 +128,18 @@ APP_ROWS = [
      "URL, SHA-256, TRAIN 0.60 / VAL 0.20 → split, split_audit.json, sample_unseen.csv", "Leak-free metrics with an audit trail"),
     ("S2", "Training", "Baselines, tuned imbalance weight, cost-optimal τ, deployable artifact", "<code>python -m src.train</code>",
      "train/val, LightGBM params, c<sub>FN</sub>=€15, c<sub>FP</sub>=€5, seed 42 → 4 artifacts, model_selection.csv", "Best model + lineage; τ = 0.64 tied to business cost"),
-    ("S3", "Evaluation", "Unbiased estimate in business terms", "<code>python -m src.evaluate</code>",
-     "artifacts + test window → test_metrics.json, 4 figures", "PR-AUC 0.793, −65 % cost vs no model"),
+    ("S3", "Evaluation + anomaly", "Unbiased estimate in business terms; classification vs anomaly view", "<code>python -m src.evaluate</code> · <code>src.anomaly</code>",
+     "artifacts + test window → test_metrics.json, anomaly_results.json, figures", "PR-AUC 0.793, −65 % cost; IForest 0.066 (labels win)"),
     ("S4", "Tests", "Contracts can't silently break", "<code>python -m pytest -q</code>",
-     "38 tests + committed fixtures → pass/fail (also in CI)", "Regressions caught before deploy"),
+     "44 tests + committed fixtures → pass/fail (also in CI)", "Regressions caught before deploy"),
     ("S5", "REST API", "Real-time decisions with validation and fallback", "<code>uvicorn serving.app:app</code>",
-     "TransactionIn JSON, FORCE_FALLBACK → PredictionOut / 422 / 503", "Production interface; graceful degradation"),
+     "TransactionIn JSON, LATENCY_BUDGET_MS, BREAKER_*, FORCE_* → PredictionOut / 422 / 503", "Production interface; 4-tier degradation"),
     ("S6", "Batch CLI", "High-throughput file scoring through the same code path", "<code>python -m serving.predict_batch</code>",
      "--input, --output, --id-col, --chunk-size → scored CSV, exit codes", "No train/serve skew; ~80k rec/s"),
     ("S7", "Benchmark", "Measured latency and capacity", "<code>python -m serving.benchmark</code>",
-     "-n, --url → benchmark.json, latency chart", "Found a 12 ms bottleneck; p99 ≈ 7.5 ms"),
+     "-n, --url → benchmark.json, latency + fault-injection charts", f"Found a 12 ms bottleneck; slow-model p99 {GF['no_budget']['p99_ms']:.0f} → {GF['budget_50ms_no_breaker']['p99_ms']:.0f} ms"),
     ("S8", "Robustness", "Predictable behaviour on bad input", "<code>python -m serving.robustness</code>",
-     "16 crafted payloads → robustness.csv", "Found and fixed all-null auto-approve"),
+     "18 crafted payloads → robustness.csv", "Found and fixed all-null auto-approve"),
     ("S9", "Drift", "Catch silent failures without false pages", "<code>python -m monitoring.simulate_drift</code>",
      "reference, thresholds → drift_scenarios.csv, PSI chart, exit 0/2", "0 false alerts; all injected faults caught"),
 ]
@@ -203,7 +213,8 @@ A class-weighted LightGBM model is compared against a dummy and a class-balanced
 threshold is chosen to minimise expected monetary cost rather than to maximise accuracy. On the unseen final 7.7 hours
 (56,746 transactions, 74 frauds) the deployed model reaches <b>PR-AUC {D['pr_auc']:.3f}</b> and catches {D['tp']} of {tm['test_frauds']} frauds
 with only {D['fp']} false alarms. That cuts expected cost by <b>{100 * saving:.0f} %</b> compared with running no model. The model is
-served by a FastAPI service with Pydantic validation, structured error codes and a fallback model. On 2 vCPUs a single
+served by a FastAPI service with Pydantic validation, structured error codes and a four-tier degradation chain (LightGBM → logistic regression →
+rule → clear 503) guarded by a 50 ms latency budget and a circuit breaker. On 2 vCPUs a single
 request takes <b>{ms(B['p50_ms'])} ms p50 / {ms(B['p99_ms'])} ms p99</b>, and the batch CLI scores about {Fb[-1]['records_per_sec'] / 1000:.0f}k records/s. A PSI/KS/null-rate monitor,
 run against a rolling reference, raised no alerts on clean data and caught every injected fault.</p></div>
 <div class="kpis">
@@ -257,7 +268,8 @@ time stamps, not row positions, so no time stamp straddles two partitions. Fract
 the train 99.99th percentile; hour-of-day as sin/cos) → <b>SimpleImputer(median)</b>, so the service survives missing inputs → <b>classifier</b>.
 The logistic baseline adds a <code>StandardScaler</code>. Trees need no scaling.</p>
 <h3>3.2 Baselines, imbalance handling and model selection</h3>
-<p>Two baselines set the reference point: a <b>dummy</b> that predicts the class prior (PR-AUC equals the prevalence), and an interpretable
+<p>Three baselines set the reference point: a <b>dummy</b> that predicts the class prior (PR-AUC equals the prevalence), a one-line
+<b>heuristic rule</b> <code>V14 ≤ {rule['cut']:.2f}</code> (candidate cuts are training quantiles, chosen on VAL by cost; it also serves as the last-resort scorer, §5.4), and a
 <b>class-balanced logistic regression</b>. The main model is <b>LightGBM</b>. As the brief requires, imbalance is handled with the loss
 weight (<code>scale_pos_weight</code>) plus threshold tuning, not oversampling. The weight is treated as a hyper-parameter and ablated:</p>
 <div class="row"><div style="flex:1.25">{tbl_sel}</div>
@@ -286,10 +298,15 @@ Fig. 2 shows why: cost is almost flat for τ ∈ [0.1, 0.9]. Choosing τ on test
 {eur(D['fraud_eur_total'] - D['fraud_eur_caught'])} missed value. The frauds the model catches are mostly very small amounts (median ≈€1).
 An amount-aware policy, such as a lower τ above a value limit, is therefore the obvious next step for the cost function. Feature gain is dominated by <b>V14 ({100 * v14_share:.0f} %)</b>, followed by V17 and V4. Because the model leans so heavily on one feature,
 V14 is the most important signal to monitor for drift (§5.3).</li>
+<li><b>Anomaly-detection view.</b> Option B allows classification <i>or</i> anomaly detection, so both were tested. An Isolation Forest fitted on training features
+<i>without labels</i> reaches test PR-AUC {an['iforest']['test_pr_auc']:.3f} ({an['iforest']['test_pr_auc'] / (tm['test_frauds'] / tm['test_rows']):.0f}× prevalence) and puts {100 * an['iforest']['test_recall_in_top1pct']:.0f} % of frauds in the top 1 % of traffic,
+far below the supervised {an['lightgbm']['test_pr_auc']:.3f}. A rank blend whose weight was chosen on VAL selected w = {an['blend']['weight_on_lightgbm_chosen_on_val']:.1f} (pure LightGBM), and only
+{an['complementarity']['of_which_in_iforest_top1pct']} of the {an['complementarity']['frauds_missed_by_lightgbm']} missed frauds are top-1 % anomalies. Labels win here. The anomaly score is kept for label-free cold-start
+and as a novelty signal in monitoring, not blended into decisions (Fig. 4).</li>
 </ul>
 <div class="row" style="align-items:center">
 {fig("confusion_matrix_test.png", "Fig. 3 – Test confusion matrix at τ = 0.64.", "78%")}
-{fig("feature_importance.png", "Fig. 4 – LightGBM gain importance (top 12).", "86%")}
+{fig("anomaly_pr.png", "Fig. 4 – Supervised vs label-free anomaly detection (test).", "88%")}
 </div>
 
 <h2>4. Production system design &amp; serving</h2>
@@ -301,15 +318,15 @@ start-up</i> (FastAPI lifespan), never per request. It also checks the artifact'
 {h(["Endpoint", "Contract"], [
     ["<code>POST /predict</code>", "One <code>TransactionIn</code> → <code>PredictionOut</code> {transaction_id, fraud_probability, is_fraud, decision APPROVE|REVIEW, threshold, model_version, scorer primary|fallback, warnings[]}"],
     ["<code>POST /predict/batch</code>", "1–1,000 transactions in a single vectorised model call; ids echoed in order"],
-    ["<code>GET /health</code>", "<code>ok</code> / <code>degraded</code> (fallback only) → 200; <code>unavailable</code> → 503 (for load-balancer health checks)"],
-    ["<code>GET /metadata</code>, <code>/metrics</code>", "Lineage and config; request, error and fallback counters with in-process p50/p95/p99"],
+    ["<code>GET /health</code>", "<code>ok</code> / <code>degraded</code> → 200; <code>unavailable</code> → 503. Also reports circuit-breaker state and the latency budget (for load-balancer checks)"],
+    ["<code>GET /metadata</code>, <code>/metrics</code>", "Lineage and config; request, error, per-scorer (fallback / heuristic) and timeout counters with in-process p50/p95/p99"],
     ["Errors", "<b>422 INVALID_PAYLOAD</b> (field-level details) · <b>503 MODEL_UNAVAILABLE</b> · <b>500 INTERNAL_ERROR</b>. All return a JSON <code>ErrorOut</code> with <code>request_id</code>; every response carries <code>X-Request-ID</code> and <code>X-Process-Time-ms</code>"]], "small")}
 <p><b>Validation (Pydantic v2).</b> <code>extra="forbid"</code> (a typo such as <code>ammount</code> is rejected instead of silently becoming a missing
 value), NaN/∞ rejected, ranges enforced (Amount 0–1,000,000; Time ≥ 0; |V| ≤ 1,000). V1–V28 may be <code>null</code>: they are imputed and reported in
 <code>warnings</code>. <b>Batch path:</b> <code>python -m serving.predict_batch --input … --output … --id-col …</code> checks the schema up front
 (exit 1), streams 50k-row chunks so memory stays bounded, coerces bad cells to NaN and flags them, writes <code>record_id</code> with each score, and
 logs records/s. Code is split by responsibility (<code>src/</code> training, <code>serving/</code> inference, <code>monitoring/</code>), with
-38 pytest tests (schemas, inference integrity, API contract, drift) and a CI workflow. A Dockerfile (non-root user, health check) is included as an optional extra.</p>
+44 pytest tests (schemas, inference integrity, resilience, API contract, drift) and a CI workflow. A Dockerfile (non-root user, health check) is included as an optional extra.</p>
 
 <h2>5. Evaluation &amp; production considerations</h2>
 <h3>5.1 Empirical latency &amp; throughput profiling</h3>
@@ -364,26 +381,32 @@ The null-outage scenario also shows why monitoring has to come first: PR-AUC fal
 (metadata carries the data hash and library versions), so a rollback is just pointing the service back at the previous artifact directory.</p>
 
 <h3>5.4 Failure modes, fallback &amp; reliability</h3>
-{h(["Failure mode", "Detection", "Behaviour (implemented)"], [
-    ["Primary artifact missing / corrupt at start-up", "load exception, <code>/health</code> = degraded", "Serve with LR fallback (PR-AUC {:.3f}, keeps {:.0f} % of savings; p50 {} ms)".format(L['pr_auc'], 100 * fb_share, ms(E['p50_ms']))],
-    ["Primary raises at runtime (bad build, numeric error)", "exception logged with request id, fallback counter", "Per-request fallback to LR; response says <code>scorer: fallback</code>"],
-    ["Bad model release", "fallback / flag-rate alerts", "<code>FORCE_FALLBACK=1</code> kill-switch, then roll back the artifact version"],
-    ["Both models unavailable", "<code>/health</code> 503", "<b>503 MODEL_UNAVAILABLE</b>. The payment switch applies its static rule (e.g. review above an amount limit), never a silent approve"],
-    ["Malformed / incomplete payload", "422 rate metric", "422 with field-level details; more than 5 missing inputs → REVIEW"],
-    ["Overload", "queue-depth / p99 alerts", "Horizontal scaling (stateless workers); client-side timeout with fail-to-review"]], "small")}
+<p><code>ModelService</code> implements a four-tier chain. <b>(1)</b> LightGBM runs on a worker thread and must answer within a <b>50 ms latency budget</b>
+(<code>LATENCY_BUDGET_MS</code>). <b>(2)</b> On an error, a timeout, or while the <b>circuit breaker</b> is open, the logistic-regression fallback answers.
+The breaker opens after 5 consecutive failures or timeouts, stays open for 30 s so a sick model gets no traffic, then lets one trial request through.
+<b>(3)</b> If both models are unavailable, the heuristic rule answers; it needs no model file. <b>(4)</b> Only if every tier fails does the API return a clear
+<b>503 MODEL_UNAVAILABLE</b>, never a silent approve. Every degraded response states why in <code>warnings</code>, for example <code>degraded:primary_timeout&gt;50ms</code>.</p>
+<div class="row" style="align-items:flex-start"><div style="flex:1.45">
+{h(["Failure mode", "Behaviour (implemented and tested)", "Measured"], [
+    ["Primary slow (sick host, CPU starvation)", "Budget trips → fallback; breaker opens after 5 → primary skipped", f"p99 {GF['no_budget']['p99_ms']:.0f} → {GF['budget_50ms_no_breaker']['p99_ms']:.0f} ms; p50 {GF['budget_50ms_breaker_5']['p50_ms']:.1f} ms once open (Fig. 8)"],
+    ["Primary raises / artifact missing / contract mismatch", "LR fallback, <code>/health</code> = degraded", f"PR-AUC {L['pr_auc']:.3f}, keeps {100 * fb_share:.0f} % of savings; p99 {ms(E['p99_ms'])} ms"],
+    ["Both models unavailable", "Heuristic rule <code>V14 ≤ cut</code>; a missing V14 → REVIEW", f"PR-AUC {HR['pr_auc']:.3f}, cost {eur(HR['cost_eur'])} (−{100 * (1 - HR['cost_eur'] / nomodel):.0f} % vs none); p99 {ms(E2['p99_ms'])} ms"],
+    ["Every tier fails", "503 MODEL_UNAVAILABLE; the payment switch applies its static policy", "tested"],
+    ["Bad model release", "<code>FORCE_FALLBACK=1</code> / <code>FORCE_HEURISTIC=1</code> kill-switches, then roll back the artifact", "tested"],
+    ["Malformed / incomplete payload", "422 with field details; more than 5 imputed inputs → REVIEW", "18-case matrix (§5.2)"],
+    ["Overload (beyond ~200 req/s per worker)", "Budget sheds a few requests to the fallback; scale workers on queue depth", f"{100 * C[32]['degraded_share']:.1f} % degraded at 32 clients, 0 errors"]], "small")}
+</div><div style="flex:0.55">{fig("fault_injection.png", "Fig. 8 – Primary slowed by +200 ms: the latency budget caps p99, and the breaker restores normal latency.")}</div></div>
+<p style="font-size:8.4pt">Trade-off: running the primary on a worker thread adds ≈0.5 ms to normal requests. Under overload the budget also trips on queued requests,
+which shows up as a small degraded share. That is acceptable because the fallback still scores, and it is an early capacity alarm.</p>
 
 <h2>6. Reproducibility &amp; repository</h2>
 <p>Repository: <a href="{REPO_URL}"><b>{REPO_URL}</b></a>. Direct dependencies are pinned in <code>requirements.txt</code>, and the full transitive environment is
 locked in <code>requirements.lock</code>. Trained artifacts and a 2,000-row label-free sample are committed, so the tests, API and batch CLI work straight after cloning.
 A clean-clone run in a fresh virtual environment reproduced <b>byte-identical model artifacts and identical test metrics</b> (fixed seeds, deterministic split).</p>
-{h(["Step", "Command"], [
-    ["Install", "<code>pip install -r requirements.txt</code>"],
-    ["Data + split + leakage audit", "<code>python -m src.data_pipeline</code> (download + SHA-256 check)"],
-    ["Train / evaluate", "<code>python -m src.train</code> · <code>python -m src.evaluate</code>"],
-    ["Tests", "<code>python -m pytest -q</code> (38 tests)"],
-    ["Serve / call", "<code>uvicorn serving.app:app --port 8000</code> · <code>curl -X POST localhost:8000/predict -d @txn.json</code>"],
-    ["Batch scoring", "<code>python -m serving.predict_batch --input data/sample_unseen.csv --output scored.csv --id-col transaction_id</code>"],
-    ["Benchmark / robustness / drift", "<code>python -m serving.benchmark</code> · <code>python -m serving.robustness</code> · <code>python -m monitoring.simulate_drift</code>"]], "small")}
+<p style="text-align:left"><b>Run:</b> <code>pip install -r requirements.txt</code> → <code>python -m src.data_pipeline</code> → <code>python -m src.train</code> →
+<code>python -m src.evaluate</code> → <code>python -m pytest -q</code> (44 tests) → <code>uvicorn serving.app:app</code> /
+<code>python -m serving.predict_batch …</code> → <code>python -m serving.benchmark</code> · <code>serving.robustness</code> · <code>monitoring.simulate_drift</code>.
+The README has <code>curl</code> and batch examples for each.</p>
 <div class="box"><b>Validated end to end.</b> <code>python -m scripts.validate_system</code> runs all ten steps (S0–S9) as fresh subprocesses, exactly as a user would,
 and asserts {val['checks_total']} checks on their outputs, for example: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones,
 PR-AUC ≥ 0.70, API status codes, batch ids preserved, p99 &lt; 50 ms, drift alerts fire where expected. Result: <b>{val['steps_passed']}/{val['steps_total']} steps and
@@ -404,15 +427,13 @@ only {audit['val_frauds']} frauds, so τ and model selection are noisy (hence th
 feature store with a point-in-time-correct velocity feature (transactions per card in the last <i>k</i> minutes), the strongest signal missing here.</li>
 </ul>
 
-<h2 style="break-before: page">Appendix A. Step-by-step execution &amp; validation</h2>
+<h2>Appendix A. Step-by-step execution &amp; validation</h2>
 <p>Each step was executed with the command shown and validated automatically by <code>scripts/validate_system.py</code>
-(run of {val['run_at_utc'][:10]}, Python {val['python']}). The full per-step documentation with every input parameter and output is in <code>docs/EXECUTION_GUIDE.md</code>.</p>
+(run of {val['run_at_utc'][:10]}, Python {val['python']}). “Valid.” = checks passed / run and wall-clock time (2 vCPU); every step also passed on Python 3.12 (Colab). Full per-step documentation: <code>docs/EXECUTION_GUIDE.md</code>.</p>
 {tbl_app}
-<p style="font-size:8pt;color:#4a5866">Validation column: checks passed / checks run, wall-clock time on a 2 vCPU container. Every step also passed on Python 3.12 (Colab's runtime).</p>
 <p style="font-size:8.3pt;color:#4a5866;margin-top:8px"><b>References.</b> Dal Pozzolo, A., Caelen, O., Johnson, R., Bontempi, G. (2015). Calibrating Probability with Undersampling for Unbalanced Classification. IEEE CIDM. ·
 ULB Machine Learning Group, <i>Credit Card Fraud Detection</i> dataset, Kaggle (ODbL). · Ke, G. et al. (2017). LightGBM: A Highly Efficient Gradient Boosting Decision Tree. NeurIPS. ·
-Saito, T., Rehmsmeier, M. (2015). The Precision-Recall Plot Is More Informative than the ROC Plot on Imbalanced Datasets. PLOS ONE. ·
-Libraries: scikit-learn, LightGBM, FastAPI, Pydantic, SciPy, pandas (versions in <code>requirements.txt</code>).</p>
+Saito, T., Rehmsmeier, M. (2015). The Precision-Recall Plot Is More Informative than the ROC Plot on Imbalanced Datasets. PLOS ONE..</p>
 </body></html>"""
 
 (OUT / "report.html").write_text(html)

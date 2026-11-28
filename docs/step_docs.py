@@ -43,7 +43,9 @@ STEPS = [
         "how": "`src/train.py` fits 8 candidates on TRAIN only, each a full `Pipeline` (feature builder → median imputer → [scaler] → classifier): "
                "a dummy prior, a class-balanced logistic regression and 6 LightGBM variants (positive weight ∈ {1, √ratio ≈ 22.3, ratio ≈ 496.8} × "
                "num_leaves ∈ {15, 31}). It selects by **validation PR-AUC** and picks the threshold τ that minimises expected cost on validation "
-               "(missed fraud = amount + €15, false alarm = €5). It then serializes the winner, the fallback and the metadata.",
+               "(missed fraud = amount + €15, false alarm = €5). It also fits an interpretable **heuristic rule** `V14 ≤ cut` (candidate cuts are "
+               "training-data quantiles; the cut is chosen on validation by cost). The rule is both a baseline and the last-resort scorer in serving. "
+               "Finally it serializes the winner, the fallback and the metadata.",
         "commands": ["python -m src.train"],
         "inputs": [("Train / validation partitions", "from S1 (the test window is never loaded here)"),
                    ("LightGBM hyper-parameters", "n_estimators 400, learning_rate 0.03, subsample 0.8, colsample_bytree 0.8, reg_lambda 1.0, min_child_samples 50/100"),
@@ -51,37 +53,43 @@ STEPS = [
                    ("RANDOM_STATE = 42", "fixed seed → deterministic artifacts")],
         "outputs": [("artifacts/fraud_pipeline.joblib", "selected model: LightGBM, √ratio weight, 31 leaves (val PR-AUC 0.780)"),
                     ("artifacts/fallback_logreg.joblib", "logistic-regression fallback for degraded mode"),
-                    ("artifacts/model_metadata.json", "version, τ = 0.64, cost model, hyper-parameters, data SHA-256, cut-offs, leakage audit, library versions, feature importance"),
+                    ("artifacts/model_metadata.json", "version, τ = 0.64, heuristic rule (V14 ≤ −4.28), cost model, hyper-parameters, data SHA-256, cut-offs, leakage audit, library versions, feature importance"),
                     ("artifacts/drift_reference.json", "training-distribution histograms used by monitoring"),
                     ("reports/model_selection.csv, val_cost_curve.csv", "candidate leaderboard and cost-vs-threshold curve")],
         "impact": "Produces the deployable model and documents its lineage. The ablation shows the 'textbook' full class weight *hurts* (val PR-AUC 0.74), "
-                  "so the weight was tuned rather than assumed. Cost-based τ turns scores into decisions the business can defend.",
+                  "so the weight was tuned rather than assumed. Cost-based τ turns scores into decisions the business can defend. The heuristic rule gives the "
+                  "service a scorer that needs no model file at all.",
     },
     {
-        "id": "S3", "title": "Held-out test evaluation",
+        "id": "S3", "title": "Held-out test evaluation & anomaly-detection comparison",
         "why": "Only data the model and its threshold have never influenced gives an unbiased estimate of production performance. "
                "The results must also be expressed in business terms.",
         "how": "`src/evaluate.py` loads the *serialized* artifacts (the same files the API serves) and scores the test window exactly once. It computes "
                "PR-AUC with stratified-bootstrap CIs, ROC-AUC, recall@precision ≥ 0.8, F1/F1-macro, confusion matrix and € cost against the dummy, "
-               "the baseline and a no-model policy, plus a duplicate-row sensitivity check.",
-        "commands": ["python -m src.evaluate"],
+               "the heuristic rule, the logistic baseline and a no-model policy, plus a duplicate-row sensitivity check. `src/anomaly.py` then treats the "
+               "task as anomaly detection: an Isolation Forest fitted on training features *without labels*, compared with LightGBM, plus a "
+               "rank blend whose weight is chosen on validation.",
+        "commands": ["python -m src.evaluate", "python -m src.anomaly"],
         "inputs": [("artifacts/*", "pipeline, fallback, metadata (threshold)"),
                    ("Test window", "56,746 transactions, 74 frauds (from S1)")],
         "outputs": [("reports/test_metrics.json / test_metrics_table.csv", "all metrics, CIs, costs, sensitivity analysis"),
-                    ("reports/figures/*.png", "PR curves, cost curve, confusion matrix, feature importance")],
+                    ("reports/figures/*.png", "PR curves, cost curve, confusion matrix, feature importance, anomaly_pr.png"),
+                    ("reports/anomaly_results.json", "Isolation Forest vs LightGBM vs blend, complementarity on missed frauds")],
         "impact": "Evidence the system creates value: PR-AUC 0.793 (CI 0.705–0.874) vs 0.0013 prevalence; 54/74 frauds caught with 9 false alarms; "
-                  "expected cost €3,067 vs €8,838 with no model (−65 %). Confidence intervals keep the claims honest.",
+                  "expected cost €3,067 vs €8,838 with no model (−65 %); the heuristic rule alone reaches €4,599. Confidence intervals keep the claims honest. "
+                  "The label-free Isolation Forest reaches PR-AUC 0.066 (51× prevalence), but blending adds nothing once labels exist (chosen weight = 1.0). "
+                  "Its role is cold-start scoring and a novelty signal for monitoring.",
     },
     {
         "id": "S4", "title": "Unit & integration tests",
         "why": "Contracts (input schema, output range, error codes, fallback behaviour, drift maths) must not silently break when the code changes.",
-        "how": "`pytest` runs 38 tests in four files. `test_schemas.py` checks Pydantic validation. `test_inference.py` covers artifact/metadata "
-               "consistency, determinism, single vs batch parity, imputation, clipping, fallback, the contract-mismatch guard and the low-confidence rule. "
+        "how": "`pytest` runs 44 tests in four files. `test_schemas.py` checks Pydantic validation. `test_inference.py` covers artifact/metadata "
+               "consistency, determinism, single vs batch parity, imputation, clipping, fallback, the contract-mismatch guard, the low-confidence rule, the latency budget (slow-model injection), the circuit breaker (open → half-open → closed) and the heuristic tier. "
                "`test_api.py` checks the HTTP contract via TestClient. `test_drift.py` checks PSI/alert logic. "
                "Tests use the committed artifacts and sample, so the full dataset is not needed.",
         "commands": ["python -m pytest -q"],
-        "inputs": [("tests/*.py", "38 test cases"), ("artifacts/, data/sample_unseen.csv", "committed fixtures")],
-        "outputs": [("Console summary", "e.g. `38 passed`; non-zero exit on any failure"),
+        "inputs": [("tests/*.py", "44 test cases"), ("artifacts/, data/sample_unseen.csv", "committed fixtures")],
+        "outputs": [("Console summary", "e.g. `44 passed`; non-zero exit on any failure"),
                     (".github/workflows/ci.yml", "the same tests run automatically on every GitHub push")],
         "impact": "A regression is caught before deployment. CI on GitHub shows a reviewer, at a glance, that the repository works.",
     },
@@ -90,19 +98,22 @@ STEPS = [
         "why": "Fraud must be decided *during* card authorisation, so the model must be reachable as a low-latency service. "
                "That service must reject bad input clearly and keep working when something fails.",
         "how": "`serving/app.py` loads the artifacts once at start-up (lifespan) through `ModelService`, which checks the artifact contract. "
-               "Requests are validated by `serving/schemas.py` (Pydantic v2, `extra=forbid`, ranges, nullable V-features). Scoring falls back from LightGBM "
-               "to logistic regression to HTTP 503. Every response carries `X-Request-ID` and `X-Process-Time-ms`, and every request is logged as JSON.",
+               "Requests are validated by `serving/schemas.py` (Pydantic v2, `extra=forbid`, ranges, nullable V-features). The degradation chain is "
+               "LightGBM (must answer within a **50 ms latency budget**, guarded by a **circuit breaker** that opens after 5 consecutive "
+               "errors/timeouts for 30 s) → logistic-regression fallback → **heuristic rule** (needs no model file) → HTTP 503. Every response carries `X-Request-ID` and `X-Process-Time-ms`, and every request is logged as JSON.",
         "commands": ["uvicorn serving.app:app --host 0.0.0.0 --port 8000",
                      "curl localhost:8000/health",
                      "curl -X POST localhost:8000/predict -H 'content-type: application/json' -d @txn.json"],
         "inputs": [("JSON body (TransactionIn)", "transaction_id (optional), Time ≥ 0, Amount 0–1,000,000, V1–V28 floats in [−1000, 1000] or null"),
-                   ("FORCE_FALLBACK=1 (env)", "ops kill-switch: serve with the fallback model"),
+                   ("LATENCY_BUDGET_MS (env, default 50)", "time the primary model gets before the request degrades; 0 disables"),
+                   ("BREAKER_FAILURES (5) / BREAKER_COOLDOWN_S (30)", "circuit-breaker trip count and open duration"),
+                   ("FORCE_FALLBACK=1 / FORCE_HEURISTIC=1 (env)", "ops kill-switches: serve with the fallback model / the rule only"),
                    ("--port / --workers", "uvicorn options (Dockerfile uses 2 workers)")],
-        "outputs": [("PredictionOut", "fraud_probability, is_fraud, decision APPROVE|REVIEW, threshold, model_version, scorer primary|fallback, warnings[]"),
+        "outputs": [("PredictionOut", "fraud_probability, is_fraud, decision APPROVE|REVIEW, threshold, model_version, scorer primary|fallback|heuristic, warnings[] (incl. degraded:… reasons)"),
                     ("Errors", "422 INVALID_PAYLOAD (field details) · 503 MODEL_UNAVAILABLE · 500 INTERNAL_ERROR"),
-                    ("Endpoints", "/predict, /predict/batch (≤1,000), /health, /metadata, /metrics, /docs (Swagger UI)")],
+                    ("Endpoints", "/predict, /predict/batch (≤1,000), /health (status, breaker state, budget), /metadata, /metrics (per-scorer counts, timeouts), /docs")],
         "impact": "Turns the model into a working production component with a clear contract. Bad requests never reach the model, and "
-                  "failures degrade to a weaker model rather than an outage or a silent wrong answer.",
+                  "a crashed *or slow* model degrades in steps (to a weaker model, then a rule) rather than causing an outage or a silent wrong answer.",
     },
     {
         "id": "S6", "title": "Batch scoring CLI", "key": "python -m serving.predict_batch --input … --output …",
@@ -120,23 +131,25 @@ STEPS = [
     {
         "id": "S7", "title": "Latency & throughput benchmark",
         "why": "Production readiness is measured, not assumed. The authorisation path has a latency budget, and capacity planning needs requests/s per worker.",
-        "how": "`serving/benchmark.py` starts real uvicorn servers and sends varied payloads after 50 warm-up calls. It runs six experiments: A in-process model call, "
-               "B sequential HTTP, C 1/8/32 concurrent clients, D batch endpoint (100 and 1,000 records), E degraded mode, F batch-CLI throughput. "
-               "It reports p50/p95/p99, req/s and error rate.",
+        "how": "`serving/benchmark.py` starts real uvicorn servers and sends varied payloads after 50 warm-up calls. It runs these experiments: A in-process model call, "
+               "B sequential HTTP, C 1/8/32 concurrent clients (with the share of requests that degraded), D batch endpoint (100 and 1,000 records), "
+               "E fallback mode, E2 heuristic-only mode, F batch-CLI throughput, and G fault injection (primary slowed by +200 ms, with and without "
+               "the latency budget and breaker). It reports p50/p95/p99, req/s and error rate.",
         "commands": ["python -m serving.benchmark            # full: 2,000 requests per experiment",
                      "python -m serving.benchmark -n 400     # quicker (Colab)"],
         "inputs": [("-n", "requests per experiment (default 2,000)"), ("--url", "benchmark an already-running service instead"),
                    ("--skip-fallback", "skip experiment E")],
         "outputs": [("reports/benchmark.json", "all percentiles, throughput, host info"),
-                    ("reports/figures/latency_concurrency.png", "latency vs concurrency chart")],
+                    ("reports/figures/latency_concurrency.png, fault_injection.png", "latency vs concurrency; slow-model fault injection")],
         "impact": "Profiling found a 12 ms pandas bottleneck. Fixing it cut p50 latency 3× (16 → ~5 ms, p99 ~7.5 ms). It also shows one worker saturates "
-                  "at ~190–200 req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core).",
+                  "at ~180–200 req/s with 0 errors, which sets the horizontal-scaling rule (one worker per core). Fault injection proves the degradation logic: "
+                  "with the primary slowed by 200 ms, p99 is ≈210 ms without a budget, ≈60 ms with the 50 ms budget, and p50 returns to ≈3 ms once the breaker opens.",
     },
     {
         "id": "S8", "title": "Robustness & edge-case matrix",
         "why": "Real traffic contains nulls, outliers, typos and broken JSON. The service must respond predictably to each one.",
-        "how": "`serving/robustness.py` sends 16 crafted cases to the app (valid, nulls, all-null, outliers, huge amounts, numeric strings, missing/extra/"
-               "out-of-range fields, empty and malformed JSON, degraded mode, no model) and records the status, decision and warnings.",
+        "how": "`serving/robustness.py` sends 18 crafted cases to the app (valid, nulls, all-null, outliers, huge amounts, numeric strings, missing/extra/"
+               "out-of-range fields, empty and malformed JSON, degraded mode, a primary slowed by 200 ms, both models down, all scorers down) and records the status, decision and warnings.",
         "commands": ["python -m serving.robustness"],
         "inputs": [("Crafted payloads", "derived from one real unseen transaction")],
         "outputs": [("reports/robustness.csv", "case → HTTP status, outcome, probability, warnings")],
@@ -166,7 +179,7 @@ STEPS = [
     {
         "id": "S10", "title": "One-command end-to-end validation",
         "why": "A reviewer, or a future you, needs one command that proves the whole system works on a fresh machine.",
-        "how": "`scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 74 checks on their "
+        "how": "`scripts/validate_system.py` runs S0–S9 in order as fresh subprocesses, exactly as a user would, and asserts 81 checks on their "
                "outputs. Examples: checksum verified, leakage audit passes, retrained artifacts byte-identical to the committed ones, PR-AUC ≥ 0.70, "
                "cost ordering, API status codes, batch ids preserved, p99 < 50 ms, drift alerts fire where expected.",
         "commands": ["python -m scripts.validate_system            # full (~3–8 min)",
@@ -175,7 +188,7 @@ STEPS = [
         "inputs": [("--quick", "400 instead of 2,000 benchmark requests"), ("--only", "subset of step ids")],
         "outputs": [("reports/VALIDATION_REPORT.md", "human-readable PASS/FAIL per step and check"),
                     ("reports/validation_report.json", "machine-readable results"), ("Exit code", "0 only if every check passes")],
-        "impact": "Turns 'it should work' into evidence: 10/10 steps and 74/74 checks pass on Python 3.12 and 3.13. The model is byte-identical "
+        "impact": "Turns 'it should work' into evidence: 10/10 steps and 81/81 checks pass on Python 3.12 and 3.13. The model is byte-identical "
                   "after retraining, so the results are fully reproducible.",
     },
 ]

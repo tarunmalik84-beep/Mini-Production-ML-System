@@ -7,6 +7,7 @@ Usage:
 from __future__ import annotations
 
 import copy
+import time
 
 import pandas as pd
 from fastapi.testclient import TestClient
@@ -56,11 +57,31 @@ def main() -> None:
         b = c.post("/predict", json=v()).json()
         rows.append({"case": "Primary model disabled (degraded)", "status": 200, "outcome": b["decision"],
                      "fraud_probability": b["fraud_probability"], "warnings": f"scorer={b['scorer']}"})
-        saved = svc.fallback; svc.fallback = None
+        svc.force_fallback = False
+        # slow primary (+200 ms) -> latency budget trips -> fallback answers
+        real = svc.primary
+
+        class _Slow:
+            named_steps = real.named_steps
+            def predict_proba(self, X):
+                time.sleep(0.2); return real.predict_proba(X)
+
+        svc.primary = _Slow()
+        t0 = time.perf_counter(); b = c.post("/predict", json=v()).json(); ms = (time.perf_counter() - t0) * 1000
+        rows.append({"case": "Primary slowed +200 ms (latency budget)", "status": 200, "outcome": b["decision"],
+                     "fraud_probability": b["fraud_probability"],
+                     "warnings": f"scorer={b['scorer']}; answered in {ms:.0f} ms"})
+        svc.primary = real; svc.breaker.success()
+        saved = (svc.primary, svc.fallback)
+        svc.primary = svc.fallback = None
+        b = c.post("/predict", json=v()).json()
+        rows.append({"case": "Both models down (heuristic rule)", "status": 200, "outcome": b["decision"],
+                     "fraud_probability": b["fraud_probability"], "warnings": f"scorer={b['scorer']}"})
+        rule = svc.rule; svc.rule = None
         r = c.post("/predict", json=v())
-        rows.append({"case": "No model available", "status": r.status_code, "outcome": r.json()["error_code"],
+        rows.append({"case": "All scorers down", "status": r.status_code, "outcome": r.json()["error_code"],
                      "fraud_probability": None, "warnings": ""})
-        svc.fallback = saved; svc.force_fallback = False
+        svc.primary, svc.fallback = saved; svc.rule = rule
     df = pd.DataFrame(rows)
     df.to_csv(REPORT_DIR / "robustness.csv", index=False)
     print(df.to_string(index=False))

@@ -166,7 +166,8 @@ on a standard runtime is about 6–10 minutes (the dataset download is ~15 s; tr
 | `checksum mismatch` in S1 | partial/corrupted download or a different file | delete `data/creditcard.csv` and re-run S1 (the download is atomic, so retrying is safe) |
 | `ModuleNotFoundError: src` | command run from the wrong folder | `cd` into the repo root; always use `python -m …` |
 | `Address already in use` when starting the API | port 8000 busy | `uvicorn serving.app:app --port 8001` |
-| `/health` returns `degraded` | primary artifact missing or contract mismatch, or `FORCE_FALLBACK=1` set | re-run S2 (`python -m src.train`) or unset the variable |
+| `/health` returns `degraded` | primary artifact missing or contract mismatch, or `FORCE_FALLBACK` / `FORCE_HEURISTIC` set | re-run S2 (`python -m src.train`) or unset the variable |
+| `/health` shows `circuit_breaker: open` | the primary failed or exceeded the latency budget 5 times in a row | check the logs (`degraded:primary_timeout` / `primary_error`); it retries automatically after 30 s. Under heavy load, add workers or raise `LATENCY_BUDGET_MS` |
 | pip build errors on Python 3.10 or older | pinned versions need Python ≥ 3.11 | use Python 3.11–3.13 (or Colab) |
 | Benchmark latencies higher than in the report | shared/slow CPU (e.g. Colab) | expected; compare relative numbers, and the p99 < 50 ms check still applies |
 | `make: command not found` (Windows) | no GNU make | use the `python -m …` command shown for each step |
@@ -249,6 +250,14 @@ for s in STEPS:
              'm = json.load(open("reports/test_metrics.json"))\nd = m["models"]["LightGBM sqrt-weighted (deployed)"]\n'
              'print(f"PR-AUC {d[\'pr_auc\']:.3f} (95% CI {d[\'pr_auc_ci95\'][0]:.3f}-{d[\'pr_auc_ci95\'][1]:.3f}) | cost €{d[\'cost_eur\']:,.0f} vs no-model €{m[\'no_model_cost_eur\']:,.0f}")\n'
              'for f in ["pr_curve_test", "cost_curve_val", "confusion_matrix_test", "feature_importance"]:\n    display(Image(f"reports/figures/{f}.png", width=480))')
+        code('# Anomaly-detection view: Isolation Forest trained WITHOUT labels vs the supervised model\n'
+             'rc = sh("src.anomaly", tail=0)\nassert rc == 0\n'
+             'a = json.load(open("reports/anomaly_results.json"))\n'
+             'print(f"Isolation Forest PR-AUC {a[\'iforest\'][\'test_pr_auc\']:.3f} | LightGBM {a[\'lightgbm\'][\'test_pr_auc\']:.3f} | "\n'
+             '      f"blend weight chosen on val = {a[\'blend\'][\'weight_on_lightgbm_chosen_on_val\']} -> PR-AUC {a[\'blend\'][\'test_pr_auc\']:.3f}")\n'
+             'print(f"Top-1% anomalies contain {a[\'iforest\'][\'test_recall_in_top1pct\']:.0%} of frauds; "\n'
+             '      f"{a[\'complementarity\'][\'of_which_in_iforest_top1pct\']} of the {a[\'complementarity\'][\'frauds_missed_by_lightgbm\']} frauds LightGBM missed")\n'
+             'display(Image("reports/figures/anomaly_pr.png", width=480))')
     elif i == "S4":
         code('rc = sh("pytest -q -p no:cacheprovider", tail=6)\nassert rc == 0, "tests failed"')
     elif i == "S5":
@@ -292,7 +301,11 @@ for title, args in [("GET /health", ("GET", "/health")),
              '    v = b[k]; print(f"{k:28s} p50 {v[\'p50_ms\']:.1f}  p95 {v[\'p95_ms\']:.1f}  p99 {v[\'p99_ms\']:.1f} ms")\n'
              'for r in b["C_http_concurrency"]:\n    print(f"concurrency {r[\'concurrency\']:>2}: p99 {r[\'p99_ms\']:.1f} ms, {r[\'throughput_rps\']:.0f} req/s, errors {r[\'error_rate\']:.0%}")\n'
              'print(f"batch CLI: {b[\'F_batch_throughput\'][-1][\'records_per_sec\']:,.0f} records/s")\n'
-             'display(Image("reports/figures/latency_concurrency.png", width=480))')
+             'v = b["E2_http_heuristic_sequential"]; print(f"heuristic-only mode: p50 {v[\'p50_ms\']:.1f} p99 {v[\'p99_ms\']:.1f} ms")\n'
+             'for k, v in b["G_fault_injection"].items():\n'
+             '    print(f"fault injection (+200 ms), {k:24s}: p50 {v[\'p50_ms\']:6.1f}  p99 {v[\'p99_ms\']:6.1f} ms  primary share {v[\'share_primary\']:.0%}")\n'
+             'display(Image("reports/figures/latency_concurrency.png", width=480))\n'
+             'display(Image("reports/figures/fault_injection.png", width=420))')
     elif i == "S8":
         code('rc = sh("serving.robustness", tail=0)\nassert rc == 0\nshow_csv("reports/robustness.csv", n=20, cols=["case", "status", "outcome", "warnings"])')
     elif i == "S9":

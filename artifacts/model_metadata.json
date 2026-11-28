@@ -1,8 +1,8 @@
 {
   "model_name": "fraud-lgbm",
-  "model_version": "20261127-lgbm_wsqrt_nl31",
+  "model_version": "20261128-lgbm_wsqrt_nl31",
   "selected_candidate": "lgbm_wsqrt_nl31",
-  "trained_at_utc": "2026-11-27T20:32:34+00:00",
+  "trained_at_utc": "2026-11-28T13:20:24+00:00",
   "input_features": [
     "Time",
     "V1",
@@ -70,6 +70,14 @@
   ],
   "decision_threshold": 0.64,
   "fallback_threshold": 0.9999392520626057,
+  "heuristic_rule": {
+    "feature": "V14",
+    "cut": -4.282797785045356,
+    "p_flagged": 0.40594059405940597,
+    "p_unflagged": 0.0002824659275474896,
+    "val_cost_eur": 5219.9,
+    "val_pr_auc": 0.5160085042276354
+  },
   "cost_model": {
     "fn_cost": "Amount + 15 EUR",
     "fp_cost_eur": 5.0

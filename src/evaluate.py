@@ -76,8 +76,11 @@ def main() -> None:
     prior = float(split.train[TARGET].mean())
     s_dummy = np.full(len(y), prior)
 
+    rule = meta["heuristic_rule"]
+    s_rule = -Xte[rule["feature"]].to_numpy()          # lower V14 = more suspicious
     results = {
         "Dummy (prior)": point_metrics(y, s_dummy, amt, 0.5),
+        "Heuristic rule (V14 cut)": point_metrics(y, s_rule, amt, -rule["cut"]),
         "LogReg balanced (baseline)": point_metrics(y, s_lr, amt, meta["fallback_threshold"]),
         "LightGBM sqrt-weighted (deployed)": point_metrics(y, s_model, amt, meta["decision_threshold"]),
     }

@@ -14,4 +14,6 @@ Out-of-range V2=1e6,422,INVALID_PAYLOAD,,
 Empty JSON object,422,INVALID_PAYLOAD,,
 Malformed JSON body,422,INVALID_PAYLOAD,,
 Primary model disabled (degraded),200,APPROVE,0.00545,scorer=fallback
-No model available,503,MODEL_UNAVAILABLE,,
+Primary slowed +200 ms (latency budget),200,APPROVE,0.00545,scorer=fallback; answered in 57 ms
+Both models down (heuristic rule),200,APPROVE,0.000282,scorer=heuristic
+All scorers down,503,MODEL_UNAVAILABLE,,

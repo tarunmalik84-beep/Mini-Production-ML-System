@@ -52,16 +52,35 @@ def test_degraded_mode_uses_fallback(client, valid_payload):
         svc.force_fallback = False
 
 
-def test_unavailable_returns_503(client, valid_payload):
+def test_both_models_down_served_by_heuristic(client, valid_payload):
     svc = STATE["service"]
     saved = (svc.primary, svc.fallback)
     svc.primary = svc.fallback = None
     try:
         r = client.post("/predict", json=valid_payload)
+        assert r.status_code == 200 and r.json()["scorer"] == "heuristic"
+        assert r.json()["model_version"] == "heuristic-rule"
+        h = client.get("/health").json()
+        assert h["status"] == "degraded" and h["heuristic_available"]
+    finally:
+        svc.primary, svc.fallback = saved
+
+
+def test_unavailable_returns_503(client, valid_payload):
+    svc = STATE["service"]
+    saved = (svc.primary, svc.fallback, svc.rule)
+    svc.primary = svc.fallback = svc.rule = None
+    try:
+        r = client.post("/predict", json=valid_payload)
         assert r.status_code == 503 and r.json()["error_code"] == "MODEL_UNAVAILABLE"
         assert client.get("/health").status_code == 503
     finally:
-        svc.primary, svc.fallback = saved
+        svc.primary, svc.fallback, svc.rule = saved
+
+
+def test_health_reports_resilience_config(client):
+    h = client.get("/health").json()
+    assert h["circuit_breaker"] == "closed" and h["latency_budget_ms"] == 50.0
 
 
 def test_metrics_endpoint(client, valid_payload):

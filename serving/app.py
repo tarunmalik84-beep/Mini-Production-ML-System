@@ -12,13 +12,17 @@ Endpoints
 
 Error contract (JSON body = ErrorOut):
     422 INVALID_PAYLOAD      schema validation failed (missing / extra / out-of-range field)
-    503 MODEL_UNAVAILABLE    neither primary nor fallback model can score
+    503 MODEL_UNAVAILABLE    no scorer (primary, fallback, heuristic) can score
+
+Resilience (env vars): LATENCY_BUDGET_MS (default 50), BREAKER_FAILURES (5),
+BREAKER_COOLDOWN_S (30), FORCE_FALLBACK=1 (kill-switch). See serving/model_service.py.
     500 INTERNAL_ERROR       anything unexpected (logged with request id)
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 import uuid
 from collections import deque
@@ -32,19 +36,23 @@ from fastapi.responses import JSONResponse
 
 from serving.model_service import ModelService, ScoringUnavailable
 from serving.schemas import BatchIn, BatchOut, ErrorOut, HealthOut, PredictionOut, TransactionIn
-from src.config import RAW_INPUT_FEATURES
+from src.config import BREAKER_COOLDOWN_S, BREAKER_FAILURES, LATENCY_BUDGET_MS, RAW_INPUT_FEATURES
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("fraud_api")
 
 STATE: dict = {"service": None, "latencies": deque(maxlen=10_000),
-               "counts": {"requests": 0, "errors_4xx": 0, "errors_5xx": 0, "fallback": 0, "flagged": 0}}
+               "counts": {"requests": 0, "errors_4xx": 0, "errors_5xx": 0, "fallback": 0, "heuristic": 0, "flagged": 0}}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Artifacts are loaded once at start-up, never per request.
-    STATE["service"] = ModelService()
+    budget = float(os.getenv("LATENCY_BUDGET_MS", LATENCY_BUDGET_MS))
+    STATE["service"] = ModelService(
+        latency_budget_ms=budget if budget > 0 else None,
+        breaker_failures=int(os.getenv("BREAKER_FAILURES", BREAKER_FAILURES)),
+        breaker_cooldown_s=float(os.getenv("BREAKER_COOLDOWN_S", BREAKER_COOLDOWN_S)))
     log.info(json.dumps({"event": "startup", "status": STATE["service"].status,
                          "model_version": STATE["service"].model_version}))
     yield
@@ -107,10 +115,10 @@ def _score(records: list) -> list[PredictionOut]:
     df = pd.DataFrame([r.model_dump() for r in records])
     ids = df.pop("transaction_id").tolist()
     res = s.score(df[RAW_INPUT_FEATURES])
-    if res.scorer == "fallback":
-        STATE["counts"]["fallback"] += len(records)
+    if res.scorer != "primary":
+        STATE["counts"][res.scorer] += len(records)
     STATE["counts"]["flagged"] += int(res.flags.sum())
-    version = s.model_version if res.scorer == "primary" else "fallback-logreg"
+    version = {"primary": s.model_version, "fallback": "fallback-logreg", "heuristic": "heuristic-rule"}[res.scorer]
     return [PredictionOut(transaction_id=i, fraud_probability=round(float(p), 6), is_fraud=bool(f),
                           decision="REVIEW" if f else "APPROVE", threshold=res.threshold,
                           model_version=version, scorer=res.scorer, warnings=w)
@@ -122,14 +130,16 @@ def _score(records: list) -> list[PredictionOut]:
 def health():
     s = svc()
     body = HealthOut(status=s.status, primary_loaded=s.primary is not None,
-                     fallback_loaded=s.fallback is not None, model_version=s.model_version)
+                     fallback_loaded=s.fallback is not None, heuristic_available=s.rule is not None,
+                     circuit_breaker=s.breaker.state, latency_budget_ms=s.latency_budget_ms,
+                     model_version=s.model_version)
     return JSONResponse(status_code=503 if s.status == "unavailable" else 200, content=body.model_dump())
 
 
 @app.get("/metadata")
 def metadata():
     m = svc().metadata
-    keys = ("model_name", "model_version", "trained_at_utc", "decision_threshold", "fallback_threshold",
+    keys = ("model_name", "model_version", "trained_at_utc", "decision_threshold", "fallback_threshold", "heuristic_rule",
             "cost_model", "hyperparameters", "validation", "input_features", "env")
     return {k: m.get(k) for k in keys}
 
@@ -137,7 +147,9 @@ def metadata():
 @app.get("/metrics")
 def metrics():
     lat = np.array(STATE["latencies"]) if STATE["latencies"] else np.array([np.nan])
-    return {**STATE["counts"], "latency_ms_p50": float(np.nanpercentile(lat, 50)),
+    s = svc()
+    return {**STATE["counts"], **s.counters, "circuit_breaker": s.breaker.state,
+            "breaker_times_opened": s.breaker.times_opened, "latency_ms_p50": float(np.nanpercentile(lat, 50)),
             "latency_ms_p95": float(np.nanpercentile(lat, 95)),
             "latency_ms_p99": float(np.nanpercentile(lat, 99)), "window": int(len(STATE["latencies"]))}
 

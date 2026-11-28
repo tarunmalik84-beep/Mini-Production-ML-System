@@ -12,9 +12,10 @@ CLI, empirical latency/throughput profiling, and PSI/KS drift monitoring.
 | **PR-AUC** | **0.793** (95% CI 0.705–0.874) vs 0.748 logistic baseline, 0.0013 dummy |
 | Precision / recall @ cost-optimal threshold 0.64 | 0.857 / 0.730 (54 of 74 frauds caught, 9 false alarms) |
 | Expected cost | **€3,067** vs €3,436 baseline vs €8,838 with no model |
-| API latency, 1 client (p50 / p95 / p99) | **4.8 / 6.2 / 7.5 ms** |
-| End-to-end validation | **10/10 steps, 74/74 checks pass** ([report](reports/VALIDATION_REPORT.md)) |
-| Batch throughput | ~79,000 records/s |
+| API latency, 1 client (p50 / p95 / p99) | **5.3 / 6.3 / 7.5 ms** |
+| End-to-end validation | **10/10 steps, 81/81 checks pass** ([report](reports/VALIDATION_REPORT.md)) |
+| Batch throughput | ~77,000 records/s |
+| Slow-model fault (+200 ms) | p99 208 ms → **58 ms** with 50 ms budget; p50 3.1 ms once the circuit breaker opens |
 
 ![architecture](docs/architecture.png)
 
@@ -30,7 +31,7 @@ cd mini-production-ml-system
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt                          # exact env: pip install -r requirements.lock
 
-python -m pytest -q                                      # 38 tests, no dataset download needed
+python -m pytest -q                                      # 44 tests, no dataset download needed
 uvicorn serving.app:app --port 8000                      # serve the committed artifacts
 ```
 
@@ -39,14 +40,14 @@ benchmarks run straight after cloning. To reproduce training from scratch:
 
 ```bash
 make train        # downloads + SHA-256-verifies the dataset, splits, trains, exports artifacts
-make evaluate     # held-out test metrics + figures in reports/
+make evaluate     # held-out test metrics + figures in reports/ (+ python -m src.anomaly)
 make benchmark    # latency percentiles + throughput -> reports/benchmark.json
 make robustness   # edge-case matrix -> reports/robustness.csv
 make drift        # drift scenarios -> reports/drift_scenarios.csv
 ```
 (Without `make`, run the module shown in the `Makefile`, e.g. `python -m src.train`.)
 
-**Validate everything with one command.** This runs all 10 steps (S0–S9) as fresh subprocesses and asserts 74 checks:
+**Validate everything with one command.** This runs all 10 steps (S0–S9) as fresh subprocesses and asserts 81 checks:
 ```bash
 python -m scripts.validate_system            # or --quick for a shorter benchmark
 # -> reports/VALIDATION_REPORT.md  (PASS/FAIL per step and check)
@@ -85,9 +86,18 @@ Interactive docs: <http://localhost:8000/docs>.
 Error contract: `422 INVALID_PAYLOAD` (schema), `503 MODEL_UNAVAILABLE`, `500 INTERNAL_ERROR`,
 each with a JSON body and an `X-Request-ID` header.
 
-**Degraded mode:** if the LightGBM pipeline fails to load or raises, the service scores
-with the logistic-regression fallback (`"scorer":"fallback"`). Set `FORCE_FALLBACK=1` to
-switch to it on purpose (ops kill-switch).
+**Graceful degradation** (all configurable by env var):
+
+| Tier | Used when | Measured |
+|---|---|---|
+| 1 · LightGBM (primary) | normal operation; must answer within `LATENCY_BUDGET_MS` (default 50) | p99 ≈ 8 ms |
+| 2 · Logistic-regression fallback | primary errors, exceeds the budget, or the **circuit breaker** is open (5 consecutive failures → open 30 s → half-open trial) | PR-AUC 0.748, keeps 94 % of cost savings |
+| 3 · Heuristic rule `V14 ≤ −4.28` | both models unavailable (needs no model file; learned on train, tuned on validation) | PR-AUC 0.639, −48 % cost vs no model |
+| 4 · `503 MODEL_UNAVAILABLE` | every tier failed | clear error, never a silent approve |
+
+Ops kill-switches: `FORCE_FALLBACK=1` (skip the primary) and `FORCE_HEURISTIC=1` (rule only). `/health` reports the state of the
+circuit breaker and the latency budget; `/metrics` counts responses per scorer and timeouts. Every degraded response says why in `warnings`
+(e.g. `degraded:primary_timeout>50ms`).
 
 ## 3. Batch scoring
 
@@ -123,19 +133,20 @@ mini-production-ml-system/
 │   ├── features.py         FraudFeatureBuilder (inside the serialized pipeline)
 │   ├── data_pipeline.py    fetch + checksum, cleaning, temporal split, leakage audit
 │   ├── train.py            baselines, imbalance ablation, threshold tuning, export
-│   └── evaluate.py         test metrics, bootstrap CIs, cost, figures
+│   ├── evaluate.py         test metrics, bootstrap CIs, cost, figures
+│   └── anomaly.py          Isolation Forest (unsupervised) comparison + blend
 ├── serving/
 │   ├── app.py              FastAPI service
 │   ├── schemas.py          Pydantic request/response/error contracts
-│   ├── model_service.py    artifact loading + primary → fallback → 503 chain
+│   ├── model_service.py    latency budget, circuit breaker, primary → fallback → heuristic → 503
 │   ├── predict_batch.py    batch scoring CLI
 │   ├── benchmark.py        latency percentiles / concurrency / throughput
 │   └── robustness.py       edge-case matrix
 ├── monitoring/
 │   ├── drift.py            PSI · KS · null-rate monitor (CLI, exit code 2 on ALERT)
 │   └── simulate_drift.py   natural + injected drift experiment
-├── tests/                  schemas, inference integrity, API contract, drift (38 tests)
-├── scripts/validate_system.py   one-command end-to-end validation (10 steps, 74 checks)
+├── tests/                  schemas, inference, resilience, API contract, drift (44 tests)
+├── scripts/validate_system.py   one-command end-to-end validation (10 steps, 81 checks)
 ├── notebooks/              Colab walkthrough (executed)
 ├── reports/                metrics JSON/CSV + figures written by the scripts
 └── docs/                   EXECUTION_GUIDE.md, architecture diagram, report PDF + its generator
@@ -154,6 +165,9 @@ mini-production-ml-system/
 * **Model**: LightGBM with √(neg/pos) class weighting, chosen over unweighted and full-ratio
   weighting by validation PR-AUC. The threshold minimises expected cost
   (missed fraud = amount + €15, false alarm = €5) on validation, and test is scored once.
+* **Anomaly view**: an Isolation Forest fitted *without labels* reaches test PR-AUC 0.066
+  (51× prevalence) versus 0.793 for LightGBM. A rank blend tuned on validation picks weight 1.0
+  (pure LightGBM), so anomaly scores are kept for cold-start and novelty monitoring rather than blended in (`python -m src.anomaly`).
 * **Monitoring**: PSI (warn 0.10 / alert 0.25), KS statistic, and per-feature null rate, measured
   against a rolling recent reference (for alerting) and against the training reference (for lineage),
   plus delayed-label rolling PR-AUC.

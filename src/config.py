@@ -44,3 +44,11 @@ PIPELINE_FILE = ARTIFACT_DIR / "fraud_pipeline.joblib"
 FALLBACK_FILE = ARTIFACT_DIR / "fallback_logreg.joblib"
 METADATA_FILE = ARTIFACT_DIR / "model_metadata.json"
 REFERENCE_FILE = ARTIFACT_DIR / "drift_reference.json"
+
+# Serving resilience defaults (overridable by env vars in serving/app.py)
+LATENCY_BUDGET_MS = 50.0        # primary model must answer within this, else fallback
+BREAKER_FAILURES = 5            # consecutive primary failures/timeouts that open the breaker
+BREAKER_COOLDOWN_S = 30.0       # how long the breaker stays open before a trial request
+# Last-resort rule used only if model_metadata.json is unreadable; the trained values
+# (learned on train, tuned on validation) live in metadata["heuristic_rule"].
+HEURISTIC_DEFAULT = {"feature": "V14", "cut": -4.28, "p_flagged": 0.5, "p_unflagged": 0.0006}

@@ -23,18 +23,20 @@ digraph G {
     client [label="Card-authorisation\nclient", shape=oval];
     api    [label="FastAPI  app.py\n/predict  /predict/batch\n/health  /metrics"];
     val    [label="schemas.py (Pydantic)\nextra=forbid · ranges\n422 INVALID_PAYLOAD"];
-    svc    [label="ModelService\nloaded once at start-up\nimpute · clip · flag"];
+    svc    [label="ModelService\nloaded once at start-up\n50 ms budget · circuit breaker"];
     prim   [label="LightGBM\nprimary", fillcolor="#dcefe2", width=1.2];
     batch  [label="predict_batch.py\nCSV in → CSV out\nchunked, record ids"];
     fb     [label="LogReg fallback\n(degraded mode)", fillcolor="#fdf0dd"];
+    heur   [label="Heuristic rule\nV14 ≤ cut (no model file)", fillcolor="#fbe7c6"];
     e503   [label="503\nMODEL_UNAVAILABLE", fillcolor="#f9dede", width=1.2];
     client -> api -> val -> svc -> prim [weight=10];
     batch -> svc [constraint=false];
-    svc -> fb [label="error /\nkill-switch", style=dashed, constraint=false];
-    fb -> e503 [label="fails", style=dashed];
+    svc -> fb [label="error · >50 ms ·\nbreaker open", style=dashed, constraint=false];
+    fb -> heur [label="fails", style=dashed];
+    heur -> e503 [label="fails", style=dashed];
     { rank=same; svc; fb; }
     { rank=same; val; batch; }
-    { rank=same; prim; e503; }
+    { rank=same; prim; heur; e503; }
   }
 
   subgraph cluster_mon {

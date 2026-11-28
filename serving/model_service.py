@@ -1,16 +1,32 @@
 """Artifact loading + scoring with a graceful-degradation chain.
 
-    primary LightGBM pipeline  --(exception)-->  logistic-regression fallback
-                               --(exception)-->  ScoringUnavailable (API returns 503)
+    ┌ circuit breaker CLOSED ┐
+    primary LightGBM ──(error | slower than latency budget)──► LogReg fallback
+                                                                  │ (error / missing)
+                                                                  ▼
+                                                  heuristic rule  "V14 <= cut"  (no model file)
+                                                                  │ (error / disabled)
+                                                                  ▼
+                                                  ScoringUnavailable  → HTTP 503
 
-Shared by the REST API (serving/app.py) and the batch CLI (serving/predict_batch.py)
-so the two paths cannot diverge.
+* Latency budget: the primary model runs on a worker thread; if it has not
+  answered within ``latency_budget_ms`` the request is answered by the next tier
+  (the slow call finishes in the background and is discarded).
+* Circuit breaker: after ``breaker_failures`` consecutive primary errors/timeouts
+  the breaker OPENS and the primary is skipped entirely for ``breaker_cooldown_s``
+  (no wasted work while it is sick); then one trial request (HALF_OPEN) decides
+  whether it CLOSES again.
+Shared by the REST API (serving/app.py) and the batch CLI (serving/predict_batch.py).
 """
 from __future__ import annotations
 
 import json
 import logging
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,7 +34,10 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from src.config import FALLBACK_FILE, METADATA_FILE, PCA_FEATURES, PIPELINE_FILE, RAW_INPUT_FEATURES
+from src.config import (
+    BREAKER_COOLDOWN_S, BREAKER_FAILURES, FALLBACK_FILE, HEURISTIC_DEFAULT, METADATA_FILE,
+    PCA_FEATURES, PIPELINE_FILE, RAW_INPUT_FEATURES,
+)
 
 log = logging.getLogger("model_service")
 
@@ -28,7 +47,7 @@ MAX_IMPUTED_FEATURES = 5
 
 
 class ScoringUnavailable(RuntimeError):
-    """Neither the primary nor the fallback model could score the request."""
+    """No scorer (primary, fallback or heuristic) could score the request."""
 
 
 @dataclass
@@ -36,19 +55,56 @@ class ScoreResult:
     proba: np.ndarray
     flags: np.ndarray
     threshold: float
-    scorer: str
+    scorer: str                       # "primary" | "fallback" | "heuristic"
     warnings: list[list[str]] = field(default_factory=list)
+
+
+class CircuitBreaker:
+    """Thread-safe CLOSED -> OPEN -> HALF_OPEN -> CLOSED breaker."""
+
+    def __init__(self, failures: int, cooldown_s: float):
+        self.max_failures, self.cooldown_s = failures, cooldown_s
+        self.failures, self.opened_at, self.state = 0, 0.0, "closed"
+        self.times_opened = 0
+        self._lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self._lock:
+            if self.state == "open" and time.monotonic() - self.opened_at >= self.cooldown_s:
+                self.state = "half_open"          # let one trial request through
+                return True
+            return self.state != "open"
+
+    def success(self) -> None:
+        with self._lock:
+            self.failures, self.state = 0, "closed"
+
+    def failure(self) -> None:
+        with self._lock:
+            self.failures += 1
+            if self.state == "half_open" or self.failures >= self.max_failures:
+                if self.state != "open":
+                    self.times_opened += 1
+                    log.error("circuit breaker OPEN after %d failure(s)", self.failures)
+                self.state, self.opened_at = "open", time.monotonic()
 
 
 class ModelService:
     def __init__(self, pipeline_path: Path = PIPELINE_FILE, fallback_path: Path = FALLBACK_FILE,
-                 metadata_path: Path = METADATA_FILE, n_threads: int = 1):
-        """n_threads: LightGBM threads per predict call. 1 for the online API
-        (avoids thread over-subscription under concurrent requests); the batch
-        CLI passes the CPU count for vectorised throughput."""
+                 metadata_path: Path = METADATA_FILE, n_threads: int = 1,
+                 latency_budget_ms: float | None = None, breaker_failures: int = BREAKER_FAILURES,
+                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S):
+        """n_threads: LightGBM threads per predict call (1 for the online API to avoid
+        over-subscription; the batch CLI passes the CPU count).
+        latency_budget_ms: None = no budget (batch); the API sets one."""
         self.primary = self.fallback = None
         self.metadata: dict = {}
-        self.force_fallback = os.getenv("FORCE_FALLBACK", "0") == "1"  # ops kill-switch
+        self.force_fallback = os.getenv("FORCE_FALLBACK", "0") == "1"    # ops kill-switch: skip primary
+        self.force_heuristic = os.getenv("FORCE_HEURISTIC", "0") == "1"  # ops kill-switch: rule only
+        self.latency_budget_ms = latency_budget_ms
+        self.breaker = CircuitBreaker(breaker_failures, breaker_cooldown_s)
+        self.counters = {"primary_errors": 0, "primary_timeouts": 0}
+        self._pool = ThreadPoolExecutor(max_workers=64, thread_name_prefix="primary") if latency_budget_ms else None
         try:
             self.metadata = json.loads(Path(metadata_path).read_text())
         except Exception:
@@ -68,6 +124,7 @@ class ModelService:
             self.primary = None
         self.threshold = float(self.metadata.get("decision_threshold", 0.5))
         self.fallback_threshold = float(self.metadata.get("fallback_threshold", 0.5))
+        self.rule: dict | None = self.metadata.get("heuristic_rule") or dict(HEURISTIC_DEFAULT)
         self.model_version = self.metadata.get("model_version", "unknown")
         self._bounds = None
         if self.primary is not None:
@@ -78,9 +135,16 @@ class ModelService:
     # ------------------------------------------------------------------ status
     @property
     def status(self) -> str:
-        if self.primary is not None and not self.force_fallback:
+        if (self.primary is not None and not self.force_fallback and not self.force_heuristic
+                and self.breaker.state != "open"):
             return "ok"
-        return "degraded" if self.fallback is not None else "unavailable"
+        if self.fallback is not None or self.rule is not None:
+            return "degraded"
+        return "unavailable"
+
+    def scorers_available(self) -> dict:
+        return {"primary": self.primary is not None and not (self.force_fallback or self.force_heuristic),
+                "fallback": self.fallback is not None, "heuristic": self.rule is not None}
 
     # ------------------------------------------------------------------ helpers
     def _row_warnings(self, df: pd.DataFrame) -> list[list[str]]:
@@ -103,6 +167,20 @@ class ModelService:
                 out[i].append("clipped_outlier:Amount")
         return out
 
+    def _primary_proba(self, X: pd.DataFrame) -> np.ndarray:
+        if self._pool is None:
+            return self.primary.predict_proba(X)[:, 1]
+        fut = self._pool.submit(self.primary.predict_proba, X)
+        return fut.result(timeout=self.latency_budget_ms / 1000.0)[:, 1]
+
+    def _heuristic(self, X: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        r = self.rule
+        x = X[r["feature"]].to_numpy(dtype=float)
+        flags = np.isnan(x) | (x <= r["cut"])           # missing key feature -> conservative REVIEW
+        proba = np.where(flags, r["p_flagged"], r["p_unflagged"])
+        return proba, flags
+
+    # ------------------------------------------------------------------ scoring
     def score(self, df: pd.DataFrame) -> ScoreResult:
         """Vectorised scoring of a frame with RAW_INPUT_FEATURES columns."""
         X = df[RAW_INPUT_FEATURES].astype("float64")
@@ -110,17 +188,41 @@ class ModelService:
         low_conf = X.isna().sum(axis=1).to_numpy() > MAX_IMPUTED_FEATURES
         for i in np.flatnonzero(low_conf):
             warnings[i].append("low_confidence:too_many_missing->REVIEW")
-        if self.primary is not None and not self.force_fallback:
-            try:
-                p = self.primary.predict_proba(X)[:, 1]
-                return ScoreResult(p, (p >= self.threshold) | low_conf, self.threshold, "primary", warnings)
-            except Exception:
-                log.exception("primary model failed; falling back")
-        if self.fallback is not None:
+
+        def tag(msg):
+            for w in warnings:
+                w.append(msg)
+
+        if self.force_heuristic:
+            tag("degraded:forced_heuristic")
+        elif self.primary is not None and not self.force_fallback:
+            if self.breaker.allow():
+                try:
+                    p = self._primary_proba(X)
+                    self.breaker.success()
+                    return ScoreResult(p, (p >= self.threshold) | low_conf, self.threshold, "primary", warnings)
+                except FutureTimeout:
+                    self.counters["primary_timeouts"] += 1; self.breaker.failure()
+                    log.warning("primary exceeded latency budget (%.0f ms); degrading", self.latency_budget_ms)
+                    tag(f"degraded:primary_timeout>{self.latency_budget_ms:.0f}ms")
+                except Exception:
+                    self.counters["primary_errors"] += 1; self.breaker.failure()
+                    log.exception("primary model failed; degrading")
+                    tag("degraded:primary_error")
+            else:
+                tag("degraded:circuit_open")
+        if self.fallback is not None and not self.force_heuristic:
             try:
                 p = self.fallback.predict_proba(X)[:, 1]
                 return ScoreResult(p, (p >= self.fallback_threshold) | low_conf, self.fallback_threshold,
                                    "fallback", warnings)
             except Exception:
-                log.exception("fallback model failed")
-        raise ScoringUnavailable("no model available to score the request")
+                log.exception("fallback model failed; using heuristic rule")
+                tag("degraded:fallback_error")
+        if self.rule is not None:
+            try:
+                p, f = self._heuristic(X)
+                return ScoreResult(p, f | low_conf, float(self.rule["cut"]), "heuristic", warnings)
+            except Exception:
+                log.exception("heuristic rule failed")
+        raise ScoringUnavailable("no scorer available (primary, fallback and heuristic all failed)")

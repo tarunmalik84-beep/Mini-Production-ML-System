@@ -1,5 +1,6 @@
 """Inference integrity: artifacts load, outputs are sane, deterministic and robust."""
 import json
+import time
 
 import numpy as np
 import pandas as pd
@@ -74,9 +75,21 @@ def test_fallback_used_when_primary_fails(sample_df):
     assert res.scorer == "fallback" and len(res.proba) == 10
 
 
-def test_unavailable_when_no_model(sample_df):
+def test_heuristic_when_no_model(sample_df):
     s = ModelService()
     s.primary = s.fallback = None
+    X = sample_df[RAW_INPUT_FEATURES].head(50).copy()
+    X.loc[X.index[0], "V14"] = -10.0       # clearly beyond the learned cut
+    X.loc[X.index[1], "V14"] = np.nan      # key feature missing -> conservative REVIEW
+    res = s.score(X)
+    assert res.scorer == "heuristic"
+    assert bool(res.flags[0]) and bool(res.flags[1])
+    assert res.flags[2:].mean() < 0.2
+
+
+def test_unavailable_when_no_scorer(sample_df):
+    s = ModelService()
+    s.primary = s.fallback = s.rule = None
     with pytest.raises(ScoringUnavailable):
         s.score(sample_df[RAW_INPUT_FEATURES].head(1))
 
@@ -105,3 +118,49 @@ def test_contract_mismatch_disables_primary(tmp_path):
     bad = tmp_path / "meta.json"; bad.write_text(json.dumps(meta))
     s = ModelService(metadata_path=bad)
     assert s.primary is None and s.status == "degraded"
+
+
+class _Slow:
+    """Wraps the real model but sleeps first, simulating a degraded primary."""
+    def __init__(self, inner, delay):
+        self.inner, self.delay, self.calls = inner, delay, 0
+        self.named_steps = inner.named_steps
+
+    def predict_proba(self, X):
+        self.calls += 1
+        time.sleep(self.delay)
+        return self.inner.predict_proba(X)
+
+
+def test_latency_budget_falls_back_fast(sample_df):
+    s = ModelService(latency_budget_ms=50)
+    s.primary = _Slow(s.primary, 0.3)
+    t0 = time.perf_counter()
+    res = s.score(sample_df[RAW_INPUT_FEATURES].head(1))
+    elapsed = time.perf_counter() - t0
+    assert res.scorer == "fallback" and elapsed < 0.2
+    assert any(w.startswith("degraded:primary_timeout") for w in res.warnings[0])
+    assert s.counters["primary_timeouts"] == 1
+
+
+def test_fast_primary_within_budget(sample_df):
+    s = ModelService(latency_budget_ms=50)
+    assert s.score(sample_df[RAW_INPUT_FEATURES].head(1)).scorer == "primary"
+
+
+def test_circuit_breaker_opens_and_recovers(sample_df):
+    s = ModelService(latency_budget_ms=50, breaker_failures=3, breaker_cooldown_s=0.3)
+    real = s.primary
+    slow = _Slow(real, 0.2)
+    s.primary = slow
+    X = sample_df[RAW_INPUT_FEATURES].head(1)
+    for _ in range(3):
+        s.score(X)
+    assert s.breaker.state == "open" and s.status == "degraded"
+    calls = slow.calls
+    res = s.score(X)                                   # open: primary not even called
+    assert res.scorer == "fallback" and slow.calls == calls
+    assert any(w == "degraded:circuit_open" for w in res.warnings[0])
+    s.primary = real                                    # primary healthy again
+    time.sleep(0.35)                                    # cooldown elapsed -> half-open trial
+    assert s.score(X).scorer == "primary" and s.breaker.state == "closed"

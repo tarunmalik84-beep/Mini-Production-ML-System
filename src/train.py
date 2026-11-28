@@ -91,6 +91,28 @@ def tune_threshold(y, score, amount, grid=None) -> tuple[float, pd.DataFrame]:
     return float(best["threshold"]), curve
 
 
+# --------------------------------------------------------------------------- heuristic
+def fit_heuristic(X_train: pd.DataFrame, X_val: pd.DataFrame, y_val: np.ndarray,
+                  feature: str = "V14") -> dict:
+    """Interpretable one-feature rule 'flag if V14 <= cut' (V14 is the top-gain feature).
+
+    Candidate cuts are quantiles of the TRAINING distribution; the cut minimising
+    expected cost on VALIDATION is kept. Used twice: as an interpretable baseline
+    and as the last-resort scorer in the serving fallback chain (it needs no model file).
+    """
+    grid = np.quantile(X_train[feature], np.linspace(0.0005, 0.05, 60))
+    amt, x = X_val["Amount"].to_numpy(), X_val[feature].to_numpy()
+    costs = [expected_cost(y_val, -x, amt, -c) for c in grid]
+    cut = float(grid[int(np.argmin(costs))])
+    flag = x <= cut
+    return {"feature": feature, "cut": cut,
+            # reported 'probabilities' = empirical fraud rates on VALIDATION
+            "p_flagged": float(y_val[flag].mean()) if flag.any() else 0.5,
+            "p_unflagged": float(y_val[~flag].mean()),
+            "val_cost_eur": float(min(costs)),
+            "val_pr_auc": float(average_precision_score(y_val, -x))}
+
+
 # --------------------------------------------------------------------------- main
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -140,6 +162,9 @@ def main() -> None:
     fb = fitted["logreg_balanced"]
     thr_fb, _ = tune_threshold(y_va, fb.predict_proba(Xva)[:, 1], amt_va)
     log.info("cost-optimal threshold: model=%.4f fallback=%.4f", thr, thr_fb)
+    heuristic = fit_heuristic(Xtr, Xva, y_va)
+    log.info("heuristic rule: flag if %s <= %.4f (val cost %.0f EUR)", heuristic["feature"],
+             heuristic["cut"], heuristic["val_cost_eur"])
 
     # ------------------------------------------------------------- serialize
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
@@ -160,6 +185,7 @@ def main() -> None:
         "model_features": MODEL_FEATURES,
         "decision_threshold": thr,
         "fallback_threshold": thr_fb,
+        "heuristic_rule": heuristic,
         "cost_model": {"fn_cost": "Amount + %.0f EUR" % FN_FIXED_COST, "fp_cost_eur": FP_COST},
         "hyperparameters": {k: v for k, v in clf.get_params().items()
                             if k in ("n_estimators", "learning_rate", "num_leaves", "min_child_samples",

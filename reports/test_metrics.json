@@ -21,6 +21,23 @@
       "fraud_eur_caught": 0.0,
       "fraud_eur_total": 7727.67
     },
+    "Heuristic rule (V14 cut)": {
+      "pr_auc": 0.6392863910990888,
+      "roc_auc": 0.94445443290552,
+      "recall_at_p80": 0.40540540540540543,
+      "threshold": 4.282797785045356,
+      "precision": 0.5425531914893617,
+      "recall": 0.6891891891891891,
+      "f1": 0.6071428571428571,
+      "f1_macro": 0.8032802281196266,
+      "tp": 51,
+      "fp": 43,
+      "fn": 23,
+      "tn": 56629,
+      "cost_eur": 4598.71,
+      "fraud_eur_caught": 3688.9600000000005,
+      "fraud_eur_total": 7727.67
+    },
     "LogReg balanced (baseline)": {
       "pr_auc": 0.7481008746339464,
       "roc_auc": 0.9817064912173608,

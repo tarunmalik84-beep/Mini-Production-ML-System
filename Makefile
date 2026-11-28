@@ -9,7 +9,7 @@ data:         ## download + checksum-verify dataset, run split + leakage audit
 train: data   ## fit baselines + LightGBM, tune threshold, export artifacts/
 	$(PY) -m src.train
 evaluate:     ## score held-out test window, write reports/ + figures
-	$(PY) -m src.evaluate
+	$(PY) -m src.evaluate && $(PY) -m src.anomaly
 test:         ## unit + API tests (no dataset download needed)
 	$(PY) -m pytest -q
 serve:        ## run REST API on :8000

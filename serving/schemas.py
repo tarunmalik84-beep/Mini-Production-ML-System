@@ -51,7 +51,7 @@ class PredictionOut(BaseModel):
     decision: Literal["APPROVE", "REVIEW"]
     threshold: float
     model_version: str
-    scorer: Literal["primary", "fallback"]
+    scorer: Literal["primary", "fallback", "heuristic"]
     warnings: list[str] = []
 
 
@@ -72,4 +72,7 @@ class HealthOut(BaseModel):
     status: Literal["ok", "degraded", "unavailable"]
     primary_loaded: bool
     fallback_loaded: bool
+    heuristic_available: bool
+    circuit_breaker: Literal["closed", "open", "half_open"]
+    latency_budget_ms: Optional[float]
     model_version: Optional[str]
